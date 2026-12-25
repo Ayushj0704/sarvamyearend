@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import json
 import logging
 import os
@@ -13,7 +15,7 @@ import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sarvamai import SarvamAI
@@ -27,13 +29,21 @@ logging.basicConfig(level=logging.INFO)
 
 MAX_DESCRIPTION_CHARS = 2000
 MAX_AUDIO_BYTES = 10 * 1024 * 1024
+MAX_VOICEOVER_CHARS = 2500
 SARVAM_MODEL = "sarvam-105b"
 SAARAS_MODEL = "saaras:v4"
+BULBUL_MODEL = "bulbul:v4-flash"
 REQUEST_TIMEOUT_SECONDS = 60
 
 LANGUAGE_NAMES = {
     "en": "English",
     "hi": "Hindi (Devanagari script)",
+}
+
+# Bulbul v4 Flash personas from Sarvam's "best practices" voice picks (sales use case).
+VOICE_SETTINGS = {
+    "en": {"language_code": "en-IN", "speaker": "simran_en_sales"},
+    "hi": {"language_code": "hi-IN", "speaker": "aparna_hi_customer"},
 }
 
 SYSTEM_PROMPT_TEMPLATE = """You write short, ready-to-share advertising copy for small businesses in India.
@@ -113,6 +123,19 @@ class TranscriptResponse(BaseModel):
     language_code: str | None = None
 
 
+class VoiceoverRequest(BaseModel):
+    script: str = Field(min_length=1, max_length=MAX_VOICEOVER_CHARS)
+    language: Literal["en", "hi"]
+
+    @field_validator("script")
+    @classmethod
+    def script_must_not_be_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Voiceover script cannot be blank.")
+        return cleaned
+
+
 app = FastAPI(title="BolKeBecho API")
 
 
@@ -132,6 +155,15 @@ async def validation_exception_handler(
                 )
             else:
                 message = "Please describe your product or business first."
+            break
+        if "script" in location:
+            if error_type == "string_too_long":
+                message = (
+                    f"Voiceover script is too long. Please keep it under "
+                    f"{MAX_VOICEOVER_CHARS:,} characters."
+                )
+            else:
+                message = "Please write a voiceover script first."
             break
         if "language" in location:
             message = "Please choose Hindi or English."
@@ -304,7 +336,12 @@ def transcribe_audio(
 ) -> TranscriptResponse:
     client = _get_client()
     safe_name = Path(filename or "audio.webm").name[:120] or "audio.webm"
-    file_tuple = (safe_name, audio_bytes, content_type or "application/octet-stream")
+    # Sarvam validates the bare MIME type; strip parameters like ";codecs=opus".
+    bare_content_type = (
+        (content_type or "application/octet-stream").split(";", 1)[0].strip().lower()
+        or "application/octet-stream"
+    )
+    file_tuple = (safe_name, audio_bytes, bare_content_type)
 
     try:
         response = client.speech_to_text.transcribe(
@@ -348,6 +385,63 @@ def transcribe_audio(
     )
 
 
+def create_voiceover(script: str, language: str) -> bytes:
+    client = _get_client()
+    voice = VOICE_SETTINGS[language]
+
+    try:
+        response = client.text_to_speech.convert(
+            text=script,
+            language_code=voice["language_code"],
+            model=BULBUL_MODEL,
+            speaker=voice["speaker"],
+            output_audio_codec="wav",
+            enable_preprocessing=True,
+            request_options={
+                "timeout_in_seconds": REQUEST_TIMEOUT_SECONDS,
+                # One click = exactly one API call; no automatic retries.
+                "max_retries": 0,
+            },
+        )
+    except ApiError as exc:
+        raise _sarvam_error_response(
+            exc,
+            "Sarvam could not create audio from this script. Please shorten or edit it and try again.",
+        ) from None
+    except httpx.TimeoutException:
+        logger.warning("Bulbul request timed out")
+        raise HTTPException(
+            status_code=504,
+            detail="Creating the voiceover took too long. Please try again.",
+        ) from None
+    except httpx.HTTPError:
+        logger.warning("Could not reach Sarvam for voiceover")
+        raise HTTPException(
+            status_code=502,
+            detail="Could not reach Sarvam. Check the server's internet connection and try again.",
+        ) from None
+
+    try:
+        audio_b64 = response.audios[0]
+        if not isinstance(audio_b64, str):
+            raise TypeError("Audio payload is not a base64 string")
+        audio_bytes = base64.b64decode(audio_b64, validate=True)
+    except (AttributeError, IndexError, TypeError, ValueError, binascii.Error):
+        logger.warning("Bulbul returned no usable audio")
+        raise HTTPException(
+            status_code=502,
+            detail="Sarvam returned no audio. Please try again.",
+        ) from None
+
+    if not audio_bytes:
+        logger.warning("Bulbul returned empty audio")
+        raise HTTPException(
+            status_code=502,
+            detail="Sarvam returned empty audio. Please try again.",
+        )
+    return audio_bytes
+
+
 @app.get("/api/health")
 def health() -> dict:
     return {
@@ -381,6 +475,19 @@ async def transcribe(file: UploadFile = File(...)) -> TranscriptResponse:
         )
     return await run_in_threadpool(
         transcribe_audio, audio_bytes, filename, content_type
+    )
+
+
+@app.post("/api/voiceover")
+def voiceover(request: VoiceoverRequest) -> Response:
+    audio_bytes = create_voiceover(request.script, request.language)
+    return Response(
+        content=audio_bytes,
+        media_type="audio/wav",
+        headers={
+            "Content-Disposition": 'inline; filename="bolkebecho-voiceover.wav"',
+            "Cache-Control": "no-store",
+        },
     )
 
 

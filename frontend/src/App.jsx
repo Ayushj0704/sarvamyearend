@@ -20,6 +20,8 @@ const RECORD_MIME_TYPES = [
 function extensionForMimeType(mimeType) {
   if (mimeType.includes('mp4')) return 'm4a'
   if (mimeType.includes('ogg')) return 'ogg'
+  if (mimeType.includes('mpeg')) return 'mp3'
+  if (mimeType.includes('wav')) return 'wav'
   return 'webm'
 }
 
@@ -58,6 +60,7 @@ function App() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
+  const [resultLanguage, setResultLanguage] = useState('en')
 
   const [recording, setRecording] = useState(false)
   const [starting, setStarting] = useState(false)
@@ -66,6 +69,9 @@ function App() {
   const [transcribing, setTranscribing] = useState(false)
   const [voiceError, setVoiceError] = useState('')
   const [voiceNotice, setVoiceNotice] = useState('')
+  const [voiceoverUrl, setVoiceoverUrl] = useState('')
+  const [voiceoverLoading, setVoiceoverLoading] = useState(false)
+  const [voiceoverError, setVoiceoverError] = useState('')
 
   const mediaRecorderRef = useRef(null)
   const streamRef = useRef(null)
@@ -73,6 +79,8 @@ function App() {
   const timerRef = useRef(null)
   const autoStopRef = useRef(null)
   const pendingUrlRef = useRef(null)
+  const voiceoverUrlRef = useRef(null)
+  const voiceoverSeqRef = useRef(0)
 
   const inputLocked = loading || starting || recording || transcribing
 
@@ -92,6 +100,7 @@ function App() {
         streamRef.current = null
       }
       if (pendingUrlRef.current) URL.revokeObjectURL(pendingUrlRef.current)
+      if (voiceoverUrlRef.current) URL.revokeObjectURL(voiceoverUrlRef.current)
     }
   }, [])
 
@@ -99,6 +108,17 @@ function App() {
     if (pendingUrlRef.current) URL.revokeObjectURL(pendingUrlRef.current)
     pendingUrlRef.current = next?.url ?? null
     setPendingAudio(next)
+  }
+
+  function invalidateVoiceover() {
+    voiceoverSeqRef.current += 1
+    if (voiceoverUrlRef.current) {
+      URL.revokeObjectURL(voiceoverUrlRef.current)
+      voiceoverUrlRef.current = null
+    }
+    setVoiceoverUrl('')
+    setVoiceoverError('')
+    setVoiceoverLoading(false)
   }
 
   function clearRecordingTimers() {
@@ -161,7 +181,9 @@ function App() {
         stopStreamTracks()
         setRecording(false)
         setElapsedSeconds(0)
-        const type = recorder.mimeType || mimeType || 'audio/webm'
+        // Sarvam accepts bare MIME types such as "audio/webm", not "audio/webm;codecs=opus".
+        const rawType = recorder.mimeType || mimeType || 'audio/webm'
+        const type = rawType.split(';')[0].trim() || 'audio/webm'
         const blob = new Blob(chunksRef.current, { type })
         chunksRef.current = []
         if (blob.size === 0) {
@@ -282,6 +304,7 @@ function App() {
       }
       setDescription(transcript)
       setResult(null)
+      invalidateVoiceover()
       setVoiceNotice('Transcript added below. Check and edit it before generating ad copy.')
     } catch (err) {
       const message =
@@ -296,22 +319,26 @@ function App() {
 
   async function handleSubmit(event) {
     event.preventDefault()
-    if (inputLocked) return
+    if (inputLocked || voiceoverLoading) return
     const trimmed = description.trim()
     if (!trimmed) {
       setError('Please describe your product or business first.')
       return
     }
 
+    const requestedLanguage = language
     setLoading(true)
     setError('')
     setResult(null)
+    setVoiceNotice('')
+    setResultLanguage(requestedLanguage)
+    invalidateVoiceover()
 
     try {
       const response = await fetch('/api/generate', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text: trimmed, language }),
+        body: JSON.stringify({ text: trimmed, language: requestedLanguage }),
       })
 
       let data = null
@@ -350,7 +377,68 @@ function App() {
     }
   }
 
+  async function handleCreateVoiceover() {
+    if (!result || voiceoverLoading) return
+    const script = result.voiceover_script.trim()
+    if (!script) {
+      setVoiceoverError('Please write a voiceover script first.')
+      return
+    }
+
+    const requestedLanguage = resultLanguage
+    const seq = ++voiceoverSeqRef.current
+    if (voiceoverUrlRef.current) {
+      URL.revokeObjectURL(voiceoverUrlRef.current)
+      voiceoverUrlRef.current = null
+    }
+    setVoiceoverUrl('')
+    setVoiceoverError('')
+    setVoiceoverLoading(true)
+
+    try {
+      const response = await fetch('/api/voiceover', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ script, language: requestedLanguage }),
+      })
+      if (seq !== voiceoverSeqRef.current) return
+
+      if (!response.ok) {
+        let data = null
+        try {
+          data = await response.json()
+        } catch {
+          data = null
+        }
+        const message =
+          data && typeof data.detail === 'string'
+            ? data.detail
+            : 'Could not create the voiceover. Make sure the backend is running and try again.'
+        throw new Error(message)
+      }
+
+      const blob = await response.blob()
+      if (seq !== voiceoverSeqRef.current) return
+      if (!blob.size) {
+        throw new Error('The server returned empty audio. Please try again.')
+      }
+      const url = URL.createObjectURL(blob)
+      voiceoverUrlRef.current = url
+      setVoiceoverUrl(url)
+    } catch (err) {
+      if (seq !== voiceoverSeqRef.current) return
+      const message =
+        err instanceof TypeError
+          ? 'Could not reach the server. Check that the backend is running and try again.'
+          : err.message || 'Could not create the voiceover. Please try again.'
+      setVoiceoverError(message)
+    } finally {
+      if (seq === voiceoverSeqRef.current) setVoiceoverLoading(false)
+    }
+  }
+
   function updateResult(key, value) {
+    if (key === 'voiceover_script') invalidateVoiceover()
     setResult((current) => (current ? { ...current, [key]: value } : current))
   }
 
@@ -412,7 +500,7 @@ function App() {
               Or upload audio:
               <input
                 type="file"
-                accept="audio/*"
+                accept="audio/*,.mp3,.m4a,.mp4,.wav,.ogg,.oga,.opus,.webm,.flac,.aac"
                 onChange={handleAudioUpload}
                 disabled={inputLocked}
               />
@@ -442,7 +530,7 @@ function App() {
 
           {pendingAudio && !recording && (
             <div className="audio-preview">
-              <audio controls src={pendingAudio.url} />
+              <audio controls src={pendingAudio.url} aria-label="Audio preview" />
               <button
                 type="button"
                 onClick={handleTranscribe}
@@ -480,7 +568,10 @@ function App() {
           in this box.
         </p>
 
-        <button type="submit" disabled={inputLocked || !description.trim()}>
+        <button
+          type="submit"
+          disabled={inputLocked || voiceoverLoading || !description.trim()}
+        >
           {loading ? 'Generating ad copy…' : 'Generate ad copy'}
         </button>
       </form>
@@ -502,10 +593,44 @@ function App() {
                 value={result[field.key]}
                 rows={field.rows}
                 onChange={(event) => updateResult(field.key, event.target.value)}
+                disabled={voiceoverLoading}
               />
             </div>
           ))}
-          <p className="hint">You can edit any field above.</p>
+          <p className="hint">
+            You can edit any field above. The ad copy uses only the details you provided.
+          </p>
+
+          <div className="voiceover-box">
+            <h3>Voiceover audio</h3>
+            <button
+              type="button"
+              onClick={handleCreateVoiceover}
+              disabled={voiceoverLoading || inputLocked || !result.voiceover_script.trim()}
+            >
+              {voiceoverLoading
+                ? 'Creating voiceover…'
+                : `Create voiceover (${resultLanguage === 'hi' ? 'Hindi' : 'English'})`}
+            </button>
+            <p className="hint">
+              Bulbul reads the voiceover script above in{' '}
+              {resultLanguage === 'hi' ? 'Hindi' : 'English'}. If you edit the script, create
+              the voiceover again to update the audio.
+            </p>
+            {voiceoverError && (
+              <p className="error" role="alert">
+                {voiceoverError}
+              </p>
+            )}
+            {voiceoverUrl && (
+              <div className="voiceover-result">
+                <audio controls src={voiceoverUrl} aria-label="Generated voiceover" />
+                <a href={voiceoverUrl} download="bolkebecho-voiceover.wav">
+                  Download audio (WAV)
+                </a>
+              </div>
+            )}
+          </div>
         </section>
       )}
     </main>

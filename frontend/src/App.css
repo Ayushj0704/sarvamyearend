@@ -173,3 +173,31 @@ input[type='file'] {
 .audio-preview audio {
   max-width: 100%;
 }
+
+.voiceover-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid #ddd;
+}
+
+.voiceover-box h3 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.voiceover-box .error {
+  margin: 0;
+}
+
+.voiceover-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.voiceover-result audio {
+  max-width: 100%;
+}

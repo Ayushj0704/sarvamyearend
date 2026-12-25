@@ -3,38 +3,54 @@
 **Speak about a product. Get a ready-to-share ad.**
 
 BolKeBecho is a small-business ad-copy helper for sellers on WhatsApp and Instagram.
-Describe a product in your own language and get an Instagram caption, a WhatsApp
-promo message, and a short voiceover script.
+Describe a product by voice or text in your own language and get an Instagram caption, a
+WhatsApp promo message, a short voiceover script, and the voiceover audio.
 
 Built for the **Sarvam Year-End Hackathon** using Sarvam AI.
 
-> **Current status: Step 1 (MVP)**
-> Text description → ad copy in English or Hindi, powered by **Sarvam 105B**.
-> Voice input (Saaras) and voiceover audio (Bulbul) are the next steps.
+> **Current status: MVP complete (Steps 1–3)**
+> - Text or voice description → ad copy in English or Hindi, powered by **Sarvam 105B**
+> - Record/upload voice input → editable transcript, powered by **Saaras v4**
+> - Voiceover script → playable and downloadable audio, powered by **Bulbul v4 Flash**
 
 ## What works now
 
 - Choose the ad language: **English** or **हिन्दी**
-- Type a product or business description (up to 2,000 characters)
+- Describe your product by voice, or type instead:
+  - **Record** up to 30 seconds in the browser. Recording has a visible status and timer and
+    stops automatically at 30 seconds.
+  - **Upload** an audio clip of 30 seconds or less (supported formats include WAV, MP3, M4A/MP4,
+    OGG/Opus, WebM, FLAC and AAC; file size limit 10 MB).
+  - **Check and edit the transcript** in the description box before generating.
+- Type a product or business description instead (up to 2,000 characters)
 - Get three editable outputs:
   - Instagram caption
   - WhatsApp promo message
   - Voiceover script
-- Copy is instructed to use **only** facts from your description — no invented
-  prices, discounts, offers, contact details, or product claims
-- Clear error messages for a missing/invalid API key, no credits, rate limits,
-  timeouts, and bad input
+- **Create a voiceover** from the edited voiceover script in English or Hindi, listen to it in
+  the browser, and **download it as a WAV file**. Editing the script clears the old audio so
+  the on-screen audio always matches what you see.
+- Ad copy is instructed to use **only** facts from your description — no invented prices,
+  discounts, offers, contact details, or product claims
+- Clear error messages for a missing/invalid API key, no credits, rate limits, timeouts, bad
+  or oversized audio, and bad input
+
+Voice recording uses the browser microphone. Browsers only allow microphone access on
+`http://localhost` or HTTPS. If recording is unavailable, upload an audio file or type instead.
 
 ## Stack
 
-- **Backend:** Python 3.10+, FastAPI, uvicorn, official `sarvamai` SDK
-- **Frontend:** React, Vite
+- **Backend:** Python 3.10+, FastAPI, uvicorn, official `sarvamai` SDK 0.1.52,
+  `python-dotenv`, `python-multipart`
+- **Frontend:** React 19, Vite (plain CSS for now; full UI polish comes later)
+- **Sarvam models:** `sarvam-105b` (ad copy), `saaras:v4` (speech to text),
+  `bulbul:v4-flash` (text to speech)
 - No database, login, or task queue
 
 ## Project structure
 
 ```text
-main.py                 FastAPI backend + /api/generate
+main.py                 FastAPI backend + /api/generate, /api/transcribe, /api/voiceover
 requirements.txt        Pinned Python dependencies
 .env.example            Template for environment variables
 frontend/               React + Vite app (proxies /api to FastAPI)
@@ -87,14 +103,29 @@ uvicorn main:app
 
 FastAPI serves the built React app at <http://127.0.0.1:8000>.
 
+### Quick test
+
+1. Open the app (use <http://localhost:5173> or <http://127.0.0.1:8000>, not a LAN IP).
+2. Click **Record voice**, say a sentence about your product, and click **Stop recording**.
+   You can also upload a short clip or type a description instead.
+3. Click **Transcribe audio**, check or edit the transcript in the description box, then click
+   **Generate ad copy**.
+4. Edit any output if you like, then click **Create voiceover**. Play the audio and use
+   **Download audio (WAV)**.
+5. Switch the ad language to **हिन्दी**, generate again, and create a Hindi voiceover.
+
 ## API
 
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/api/health` | Server status and whether `SARVAM_API_KEY` is configured |
 | `POST` | `/api/generate` | Generate ad copy from a text description |
+| `POST` | `/api/transcribe` | Transcribe an audio clip with Saaras v4 |
+| `POST` | `/api/voiceover` | Create voiceover audio from a script with Bulbul v4 Flash |
 
-`POST /api/generate` request:
+### `POST /api/generate`
+
+Request:
 
 ```json
 {
@@ -113,13 +144,45 @@ FastAPI serves the built React app at <http://127.0.0.1:8000>.
 }
 ```
 
+### `POST /api/transcribe`
+
+`multipart/form-data` with one file field named `file`. Clips must be 30 seconds or shorter
+and at most 10 MB. The spoken language is detected automatically; the transcript stays in the
+spoken language. Audio is forwarded to Sarvam in memory and is not saved to disk.
+
+Response:
+
+```json
+{
+  "transcript": "I sell handmade soy candles in jasmine and rose scents.",
+  "language_code": "en-IN"
+}
+```
+
+### `POST /api/voiceover`
+
+Request:
+
+```json
+{
+  "script": "Fresh homemade chocolate truffle cakes, baked to order. Message us to order yours.",
+  "language": "en"
+}
+```
+
+`script` is 1–2,500 characters; `language` is `"en"` or `"hi"`. Response is binary
+`audio/wav` with a suggested download filename of `bolkebecho-voiceover.wav`. English uses
+the Bulbul v4 Flash voice `simran_en_sales`; Hindi uses `aparna_hi_customer`. Both can be
+changed in `VOICE_SETTINGS` in `main.py`.
+
 ## Roadmap
 
 - [x] Step 1 — Text input → ad copy (Sarvam 105B)
-- [ ] Step 2 — Record/upload voice input → Saaras transcript → ad copy
-- [ ] Step 3 — Voiceover audio with Bulbul, play and download
-- [ ] Brand voice from past messages
-- [ ] Business type selector
-- [ ] Product photo in post preview
-- [ ] UI polish
-- [ ] Deployment, final README, demo video
+- [x] Step 2 — Record/upload voice input → Saaras v4 transcript → editable description
+- [x] Step 3 — Voiceover audio with Bulbul v4 Flash, play and download
+- [ ] Step 4 — Brand voice from 2–3 past messages (prompt only, no training)
+- [ ] Step 5 — Business type selector
+- [ ] Step 6 — Product photo upload, shown in the post preview
+- [ ] Step 7 — UI polish: large mic button, styled result cards, copy buttons, sample,
+  readable Hindi font
+- [ ] Step 8 — Deployment, final README, demo video, submission
