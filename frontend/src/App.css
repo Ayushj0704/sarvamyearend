@@ -101,3 +101,75 @@ button:disabled {
   flex-direction: column;
   gap: 4px;
 }
+
+.voice-input {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #bbb;
+  border-radius: 4px;
+}
+
+.voice-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+
+.voice-controls button {
+  align-self: auto;
+}
+
+.upload-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-weight: 400;
+}
+
+input[type='file'] {
+  max-width: 100%;
+}
+
+.recording-status {
+  margin: 0;
+  color: #b00020;
+  font-weight: 600;
+}
+
+.record-button.is-recording {
+  background: #b00020;
+  border-color: #b00020;
+  color: #fff;
+}
+
+.notice {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #2e7d32;
+  border-radius: 4px;
+  background: #f1f8e9;
+  color: #1b5e20;
+}
+
+.voice-input .error {
+  margin: 0;
+}
+
+.audio-preview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.audio-preview button {
+  align-self: auto;
+}
+
+.audio-preview audio {
+  max-width: 100%;
+}

@@ -1,4 +1,4 @@
-"""BolKeBecho backend — Step 1: text description -> ad copy via Sarvam 105B."""
+"""BolKeBecho backend: Sarvam 105B ad copy, Saaras speech-to-text, Bulbul voiceover."""
 
 from __future__ import annotations
 
@@ -11,13 +11,14 @@ from typing import Literal
 
 import httpx
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ValidationError, field_validator
 from sarvamai import SarvamAI
 from sarvamai.core.api_error import ApiError
+from starlette.concurrency import run_in_threadpool
 
 load_dotenv(Path(__file__).resolve().with_name(".env"))
 
@@ -25,7 +26,9 @@ logger = logging.getLogger("bolkebecho")
 logging.basicConfig(level=logging.INFO)
 
 MAX_DESCRIPTION_CHARS = 2000
+MAX_AUDIO_BYTES = 10 * 1024 * 1024
 SARVAM_MODEL = "sarvam-105b"
+SAARAS_MODEL = "saaras:v4"
 REQUEST_TIMEOUT_SECONDS = 60
 
 LANGUAGE_NAMES = {
@@ -105,6 +108,11 @@ class AdCopy(BaseModel):
     voiceover_script: str = Field(min_length=1)
 
 
+class TranscriptResponse(BaseModel):
+    transcript: str
+    language_code: str | None = None
+
+
 app = FastAPI(title="BolKeBecho API")
 
 
@@ -128,18 +136,18 @@ async def validation_exception_handler(
         if "language" in location:
             message = "Please choose Hindi or English."
             break
+        if "file" in location:
+            message = "Please choose an audio file first."
+            break
     return JSONResponse(status_code=422, content={"detail": message})
 
 
-def _sarvam_error_response(exc: ApiError) -> HTTPException:
+def _sarvam_error_response(exc: ApiError, bad_request_detail: str) -> HTTPException:
     status = exc.status_code
     logger.warning("Sarvam API error (status=%s)", status)
 
     if status in (400, 422):
-        return HTTPException(
-            status_code=400,
-            detail="Sarvam could not process this request. Try rephrasing or shortening your description.",
-        )
+        return HTTPException(status_code=400, detail=bad_request_detail)
     if status in (401, 403):
         return HTTPException(
             status_code=500,
@@ -171,15 +179,18 @@ def _sarvam_error_response(exc: ApiError) -> HTTPException:
     )
 
 
-def generate_ad_copy(description: str, language: str) -> AdCopy:
+def _get_client() -> SarvamAI:
     api_key = os.getenv("SARVAM_API_KEY")
     if not api_key:
         raise HTTPException(
             status_code=500,
             detail="Server is missing SARVAM_API_KEY. Add it to .env and restart the server.",
         )
+    return SarvamAI(api_subscription_key=api_key)
 
-    client = SarvamAI(api_subscription_key=api_key)
+
+def generate_ad_copy(description: str, language: str) -> AdCopy:
+    client = _get_client()
     system_prompt = SYSTEM_PROMPT_TEMPLATE.replace(
         "__LANGUAGE_NAME__", LANGUAGE_NAMES[language]
     )
@@ -216,7 +227,10 @@ def generate_ad_copy(description: str, language: str) -> AdCopy:
             },
         )
     except ApiError as exc:
-        raise _sarvam_error_response(exc) from None
+        raise _sarvam_error_response(
+            exc,
+            "Sarvam could not process this request. Try rephrasing or shortening your description.",
+        ) from None
     except httpx.TimeoutException:
         logger.warning("Sarvam request timed out")
         raise HTTPException(
@@ -285,6 +299,55 @@ def generate_ad_copy(description: str, language: str) -> AdCopy:
     return ad_copy
 
 
+def transcribe_audio(
+    audio_bytes: bytes, filename: str, content_type: str | None
+) -> TranscriptResponse:
+    client = _get_client()
+    safe_name = Path(filename or "audio.webm").name[:120] or "audio.webm"
+    file_tuple = (safe_name, audio_bytes, content_type or "application/octet-stream")
+
+    try:
+        response = client.speech_to_text.transcribe(
+            file=file_tuple,
+            model=SAARAS_MODEL,
+            mode="transcribe",
+            request_options={
+                "timeout_in_seconds": REQUEST_TIMEOUT_SECONDS,
+                # One upload = exactly one API call; no automatic retries.
+                "max_retries": 0,
+            },
+        )
+    except ApiError as exc:
+        raise _sarvam_error_response(
+            exc,
+            "Sarvam could not read this audio. Check that it is a supported audio "
+            "format and is 30 seconds or shorter.",
+        ) from None
+    except httpx.TimeoutException:
+        logger.warning("Saaras request timed out")
+        raise HTTPException(
+            status_code=504,
+            detail="Transcription took too long. Try a shorter clip or try again.",
+        ) from None
+    except httpx.HTTPError:
+        logger.warning("Could not reach Sarvam for transcription")
+        raise HTTPException(
+            status_code=502,
+            detail="Could not reach Sarvam. Check the server's internet connection and try again.",
+        ) from None
+
+    transcript = (getattr(response, "transcript", None) or "").strip()
+    if not transcript:
+        raise HTTPException(
+            status_code=422,
+            detail="No speech was detected in the audio. Try again or type below.",
+        )
+    return TranscriptResponse(
+        transcript=transcript,
+        language_code=getattr(response, "language_code", None),
+    )
+
+
 @app.get("/api/health")
 def health() -> dict:
     return {
@@ -296,6 +359,29 @@ def health() -> dict:
 @app.post("/api/generate", response_model=AdCopy)
 def generate(request: GenerateRequest) -> AdCopy:
     return generate_ad_copy(request.text, request.language)
+
+
+@app.post("/api/transcribe", response_model=TranscriptResponse)
+async def transcribe(file: UploadFile = File(...)) -> TranscriptResponse:
+    # It is not saved to disk; only the bytes are forwarded to Sarvam.
+    audio_bytes = await file.read(MAX_AUDIO_BYTES + 1)
+    filename = file.filename or "audio.webm"
+    content_type = file.content_type
+    await file.close()
+
+    if not audio_bytes:
+        raise HTTPException(
+            status_code=400,
+            detail="The audio file is empty. Please record again or choose another file.",
+        )
+    if len(audio_bytes) > MAX_AUDIO_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Audio file is too large. Please use a clip of 30 seconds or less.",
+        )
+    return await run_in_threadpool(
+        transcribe_audio, audio_bytes, filename, content_type
+    )
 
 
 # In production, serve the built React app from FastAPI when it exists.

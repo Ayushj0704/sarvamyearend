@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import './App.css'
 
 const RESULT_FIELDS = [
@@ -7,6 +7,51 @@ const RESULT_FIELDS = [
   { key: 'voiceover_script', label: 'Voiceover script', rows: 4 },
 ]
 
+const MAX_DESCRIPTION_CHARS = 2000
+const MAX_AUDIO_BYTES = 10 * 1024 * 1024
+const MAX_RECORD_SECONDS = 30
+const RECORD_MIME_TYPES = [
+  'audio/webm;codecs=opus',
+  'audio/webm',
+  'audio/mp4',
+  'audio/ogg;codecs=opus',
+]
+
+function extensionForMimeType(mimeType) {
+  if (mimeType.includes('mp4')) return 'm4a'
+  if (mimeType.includes('ogg')) return 'ogg'
+  return 'webm'
+}
+
+function readAudioDuration(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file)
+    const audio = new Audio()
+    let settled = false
+
+    const finish = (error, duration) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timeout)
+      audio.onloadedmetadata = null
+      audio.onerror = null
+      URL.revokeObjectURL(url)
+      audio.removeAttribute('src')
+      if (error) reject(error)
+      else resolve(duration)
+    }
+
+    const timeout = setTimeout(
+      () => finish(new Error('Could not read audio length.')),
+      5000,
+    )
+    audio.preload = 'metadata'
+    audio.onloadedmetadata = () => finish(null, audio.duration)
+    audio.onerror = () => finish(new Error('Could not read audio file.'))
+    audio.src = url
+  })
+}
+
 function App() {
   const [description, setDescription] = useState('')
   const [language, setLanguage] = useState('en')
@@ -14,8 +59,244 @@ function App() {
   const [error, setError] = useState('')
   const [result, setResult] = useState(null)
 
+  const [recording, setRecording] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [elapsedSeconds, setElapsedSeconds] = useState(0)
+  const [pendingAudio, setPendingAudio] = useState(null)
+  const [transcribing, setTranscribing] = useState(false)
+  const [voiceError, setVoiceError] = useState('')
+  const [voiceNotice, setVoiceNotice] = useState('')
+
+  const mediaRecorderRef = useRef(null)
+  const streamRef = useRef(null)
+  const chunksRef = useRef([])
+  const timerRef = useRef(null)
+  const autoStopRef = useRef(null)
+  const pendingUrlRef = useRef(null)
+
+  const inputLocked = loading || starting || recording || transcribing
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearInterval(timerRef.current)
+      if (autoStopRef.current) clearTimeout(autoStopRef.current)
+      const recorder = mediaRecorderRef.current
+      if (recorder && recorder.state !== 'inactive') {
+        recorder.onstop = null
+        recorder.ondataavailable = null
+        recorder.onerror = null
+        recorder.stop()
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop())
+        streamRef.current = null
+      }
+      if (pendingUrlRef.current) URL.revokeObjectURL(pendingUrlRef.current)
+    }
+  }, [])
+
+  function replacePendingAudio(next) {
+    if (pendingUrlRef.current) URL.revokeObjectURL(pendingUrlRef.current)
+    pendingUrlRef.current = next?.url ?? null
+    setPendingAudio(next)
+  }
+
+  function clearRecordingTimers() {
+    if (timerRef.current) {
+      clearInterval(timerRef.current)
+      timerRef.current = null
+    }
+    if (autoStopRef.current) {
+      clearTimeout(autoStopRef.current)
+      autoStopRef.current = null
+    }
+  }
+
+  function stopStreamTracks() {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+    }
+  }
+
+  async function startRecording() {
+    if (inputLocked) return
+    setVoiceError('')
+    setVoiceNotice('')
+
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      setVoiceError(
+        'Voice recording is not available in this browser or connection. On a phone, open the app over HTTPS, or upload an audio file or type below.',
+      )
+      return
+    }
+
+    setStarting(true)
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      streamRef.current = stream
+      const mimeType = RECORD_MIME_TYPES.find(
+        (type) =>
+          typeof MediaRecorder.isTypeSupported === 'function' &&
+          MediaRecorder.isTypeSupported(type),
+      )
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream)
+      mediaRecorderRef.current = recorder
+      chunksRef.current = []
+      replacePendingAudio(null)
+
+      recorder.ondataavailable = (event) => {
+        if (event.data && event.data.size > 0) chunksRef.current.push(event.data)
+      }
+      recorder.onerror = () => {
+        clearRecordingTimers()
+        stopStreamTracks()
+        setRecording(false)
+        setVoiceError('Recording failed. Please try again or upload an audio file.')
+      }
+      recorder.onstop = () => {
+        clearRecordingTimers()
+        stopStreamTracks()
+        setRecording(false)
+        setElapsedSeconds(0)
+        const type = recorder.mimeType || mimeType || 'audio/webm'
+        const blob = new Blob(chunksRef.current, { type })
+        chunksRef.current = []
+        if (blob.size === 0) {
+          setVoiceError('The recording was empty. Please record again.')
+          return
+        }
+        const name = `recording.${extensionForMimeType(type)}`
+        replacePendingAudio({
+          blob,
+          url: URL.createObjectURL(blob),
+          name,
+          duration: null,
+          source: 'recording',
+        })
+      }
+
+      recorder.start()
+      setRecording(true)
+      setElapsedSeconds(0)
+      const startedAt = Date.now()
+      timerRef.current = setInterval(() => {
+        setElapsedSeconds(Math.min(MAX_RECORD_SECONDS, (Date.now() - startedAt) / 1000))
+      }, 200)
+      autoStopRef.current = setTimeout(() => {
+        const activeRecorder = mediaRecorderRef.current
+        if (activeRecorder && activeRecorder.state !== 'inactive') {
+          activeRecorder.stop()
+        }
+      }, MAX_RECORD_SECONDS * 1000)
+    } catch (err) {
+      stopStreamTracks()
+      if (err?.name === 'NotAllowedError' || err?.name === 'SecurityError') {
+        setVoiceError(
+          'Microphone permission was denied. Allow microphone access in your browser and try again.',
+        )
+      } else if (err?.name === 'NotFoundError') {
+        setVoiceError('No microphone was found. Upload an audio file or type below instead.')
+      } else {
+        setVoiceError('Could not start recording. Check your microphone and try again.')
+      }
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  function stopRecording() {
+    const recorder = mediaRecorderRef.current
+    if (recorder && recorder.state !== 'inactive') {
+      recorder.stop()
+    }
+  }
+
+  async function handleAudioUpload(event) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+
+    setVoiceError('')
+    setVoiceNotice('')
+    if (file.size > MAX_AUDIO_BYTES) {
+      setVoiceError('Audio file is too large. Please choose a clip of 30 seconds or less.')
+      return
+    }
+
+    let duration
+    try {
+      duration = await readAudioDuration(file)
+    } catch {
+      setVoiceError('Could not read this audio file. Try WAV, MP3, M4A, OGG, or WebM.')
+      return
+    }
+    if (!Number.isFinite(duration) || duration <= 0) {
+      setVoiceError('Could not read the length of this audio file. Try WAV, MP3, M4A, OGG, or WebM.')
+      return
+    }
+    if (duration > MAX_RECORD_SECONDS + 0.1) {
+      setVoiceError(
+        `This audio is about ${Math.ceil(duration)} seconds long. Please choose a clip of 30 seconds or less.`,
+      )
+      return
+    }
+
+    replacePendingAudio({
+      blob: file,
+      url: URL.createObjectURL(file),
+      name: file.name || 'audio',
+      duration,
+      source: 'upload',
+    })
+  }
+
+  async function handleTranscribe() {
+    if (!pendingAudio || transcribing) return
+    setTranscribing(true)
+    setVoiceError('')
+    setVoiceNotice('')
+
+    try {
+      const formData = new FormData()
+      formData.append('file', pendingAudio.blob, pendingAudio.name || 'audio.webm')
+      const response = await fetch('/api/transcribe', { method: 'POST', body: formData })
+      let data = null
+      try {
+        data = await response.json()
+      } catch {
+        data = null
+      }
+      if (!response.ok) {
+        const message =
+          data && typeof data.detail === 'string'
+            ? data.detail
+            : 'Could not transcribe the audio. Make sure the backend is running and try again.'
+        throw new Error(message)
+      }
+      const transcript = typeof data?.transcript === 'string' ? data.transcript.trim() : ''
+      if (!transcript) {
+        throw new Error('No speech was detected in the audio. Try again or type below.')
+      }
+      setDescription(transcript)
+      setResult(null)
+      setVoiceNotice('Transcript added below. Check and edit it before generating ad copy.')
+    } catch (err) {
+      const message =
+        err instanceof TypeError
+          ? 'Could not reach the server. Check that the backend is running and try again.'
+          : err.message || 'Could not transcribe the audio. Please try again.'
+      setVoiceError(message)
+    } finally {
+      setTranscribing(false)
+    }
+  }
+
   async function handleSubmit(event) {
     event.preventDefault()
+    if (inputLocked) return
     const trimmed = description.trim()
     if (!trimmed) {
       setError('Please describe your product or business first.')
@@ -73,6 +354,8 @@ function App() {
     setResult((current) => (current ? { ...current, [key]: value } : current))
   }
 
+  const shownSeconds = Math.min(MAX_RECORD_SECONDS, Math.ceil(elapsedSeconds))
+
   return (
     <main className="app">
       <h1>BolKeBecho</h1>
@@ -88,7 +371,7 @@ function App() {
               value="en"
               checked={language === 'en'}
               onChange={(event) => setLanguage(event.target.value)}
-              disabled={loading}
+              disabled={inputLocked}
             />
             English
           </label>
@@ -99,27 +382,105 @@ function App() {
               value="hi"
               checked={language === 'hi'}
               onChange={(event) => setLanguage(event.target.value)}
-              disabled={loading}
+              disabled={inputLocked}
             />
             हिन्दी
           </label>
         </fieldset>
 
-        <label htmlFor="description">Describe your product or business</label>
+        <section className="voice-input" aria-label="Voice input">
+          <div className="voice-controls">
+            {!recording ? (
+              <button
+                type="button"
+                className="record-button"
+                onClick={startRecording}
+                disabled={inputLocked}
+              >
+                {starting ? 'Starting…' : '● Record voice'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="record-button is-recording"
+                onClick={stopRecording}
+              >
+                ■ Stop recording ({shownSeconds}s / {MAX_RECORD_SECONDS}s)
+              </button>
+            )}
+            <label className="upload-label">
+              Or upload audio:
+              <input
+                type="file"
+                accept="audio/*"
+                onChange={handleAudioUpload}
+                disabled={inputLocked}
+              />
+            </label>
+          </div>
+
+          {recording && (
+            <p className="recording-status" role="status">
+              Recording… speak now. Stops automatically at {MAX_RECORD_SECONDS} seconds.
+            </p>
+          )}
+          <p className="hint">
+            Record or upload up to {MAX_RECORD_SECONDS} seconds, or type below instead. Speech
+            is transcribed with Saaras; you can edit the transcript before generating.
+          </p>
+
+          {voiceError && (
+            <p className="error" role="alert">
+              {voiceError}
+            </p>
+          )}
+          {voiceNotice && (
+            <p className="notice" role="status">
+              {voiceNotice}
+            </p>
+          )}
+
+          {pendingAudio && !recording && (
+            <div className="audio-preview">
+              <audio controls src={pendingAudio.url} />
+              <button
+                type="button"
+                onClick={handleTranscribe}
+                disabled={transcribing || inputLocked}
+              >
+                {transcribing ? 'Transcribing…' : 'Transcribe audio'}
+              </button>
+              <button
+                type="button"
+                onClick={() => replacePendingAudio(null)}
+                disabled={transcribing}
+              >
+                Remove
+              </button>
+              <span className="hint">
+                {pendingAudio.name}
+                {pendingAudio.duration ? ` · ${Math.round(pendingAudio.duration)}s` : ''}
+              </span>
+            </div>
+          )}
+        </section>
+
+        <label htmlFor="description">Describe your product or business (or edit the transcript)</label>
         <textarea
           id="description"
           value={description}
           onChange={(event) => setDescription(event.target.value)}
-          maxLength={2000}
+          maxLength={MAX_DESCRIPTION_CHARS}
           rows={6}
           placeholder="For example: I run a home bakery and make chocolate truffle cakes to order."
-          disabled={loading}
+          disabled={inputLocked}
         />
         <p className="hint">
-          {description.length}/2000 characters. The ad uses only the details you write here.
+          {description.length}/{MAX_DESCRIPTION_CHARS} characters. The ad uses only the details
+          in this box.
         </p>
 
-        <button type="submit" disabled={loading || !description.trim()}>
+        <button type="submit" disabled={inputLocked || !description.trim()}>
           {loading ? 'Generating ad copy…' : 'Generate ad copy'}
         </button>
       </form>
