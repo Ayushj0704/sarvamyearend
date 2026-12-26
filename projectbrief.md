@@ -1,71 +1,71 @@
-# BolKeBecho ("speak and sell")
+# AutoAd: final project brief
 
-## Context
-Entry for the Sarvam Year-End Hackathon, Open Initiative track. Submit on 29 Dec 2026.
-The GitHub repo is public. Commit every day.
+## 1. Idea
+AutoAd helps a small seller work out what to post for an occasion or for regular living too., then makes it.
+Example: "I sell candles and New Year is coming. What should I post?"
+Users: home bakers, makers, boutiques, salons and local shops selling on WhatsApp or Instagram.
+Never promise sales, and never invent prices, discounts or product claims.
 
-## Problem and users
-Small businesses that already sell on WhatsApp or Instagram (home bakers, boutiques,
-salons, food stalls, local shops) may find writing good ads slow or hard, especially
-in more than one language. (To be checked with real users.)
+## 2. Complete user flow
+1. Landing page, then "Create project".
+2. Project setup once: business name, products, prices (optional), tone, language.
+3. "New ad": say or type the occasion. Saved details are used automatically.
+4. Get 3 campaign ideas with a short reason each, and pick one.
+5. Get caption, WhatsApp message, video script and voiceover.
+6. Add a product photo to get an image ad and a video ad.
+7. Edit text directly, or ask for changes by voice or text.
+8. Download or share. The ad is saved in the project's history.
+9. Reopen, duplicate or delete past ads.
 
-## Idea
-Speak about a product in your own language and get a ready-to-share ad:
-- an Instagram caption
-- a WhatsApp promo message
-- a short voiceover script and its audio
+## 3. Projects, context and history
+- Like a project dashboard: many projects, each with its own profile and ads.
+- Store in the browser (localStorage for text). No login or database.
+- Send the model only the project profile and the last 2 or 3 finalised ads.
+- Handle missing, broken or full storage without crashing.
 
-## User flow
-1. Choose business type (after MVP) and ad language (Hindi or English).
-2. Record or upload up to 30 seconds of audio, or type instead.
-3. Check and correct the transcript.
-4. Generate the text, edit it, then create the voiceover.
-5. Copy the text or download the audio.
+## 4. Multilingual
+- One output language dropdown for ideas, text, script and voiceover.
+- Offer only languages the Sarvam docs support for the products used.
+- Test Hindi and English first, then add others one at a time. Use Noto fonts.
 
-## Sarvam products (each does a real job)
-- Saaras: speech to text
-- Sarvam 105B: writes the ad copy
-- Bulbul: text to speech
+## 5. Already built (keep and reuse, do not rewrite)
+Voice or text input with editable transcript (Saaras v4), ad copy (Sarvam 105B),
+voiceover with playback and download (Bulbul v4 Flash), first UI with cards and copy buttons.
+The earlier product name was BolKeBecho; rename visible text to AutoAd.
 
-## Stack
-- Python 3.10+, FastAPI, uvicorn
-- sarvamai (official Python SDK), python-dotenv, python-multipart
-- React with Vite and Tailwind CSS in frontend/ (Node.js LTS), mobile first
-- In development, proxy /api to FastAPI. For deployment, serve the React build from FastAPI.
-- No database, login or task queue.
+## 6. Design
+References for mood: https://duo-studio.co/ , https://lainagency.com/ , https://codybrowndesign.com/
 
-## Setup
-    python -m venv .venv
-    source .venv/bin/activate      # Windows: .venv\Scripts\activate
-    pip install -r requirements.txt
-    uvicorn main:app --reload
+- Landing page: large expressive type, generous space, a distinct colour palette,
+  smooth scroll reveals, a pinned "speak to ad" walkthrough, subtle parallax and hover motion.
+- App screens: calm, fast and mobile first. Mic button visible without scrolling.
+  Motion only to show recording, progress and results.
+- Respect  motion, keep text readable, and keep it smooth on a mid-range phone.
 
-## Rules
-- Before writing any Sarvam call, read docs.sarvam.ai for current model names, parameters and limits. Do not guess.
-- Never open or print .env. Read SARVAM_API_KEY with os.getenv, in the backend only.
-- Create .gitignore (.env, .venv, node_modules, dist) first, and add .env.example without a real key.
-- Do not invent prices, discounts or product claims the user did not say.
-- Show clear errors (bad audio, no credits, rate limit).
-- Keep test inputs short and never call APIs in automatic loops.
-- After installing, pin the installed versions in requirements.txt.
+## 7. Tech
+- React, Vite, Tailwind CSS in frontend/
+- Python, FastAPI, uvicorn, sarvamai, python-dotenv, python-multipart
+- FFmpeg for the video ad; image ad drawn in the browser from 2 or 3 templates
+- Web Share API for sharing, with download as fallback
+- Production: FastAPI serves the React build over HTTPS
 
-## Build order (stop after each step so I can test and commit)
-MVP first. Add nothing from "After the MVP" until Hindi and English work end to end.
-1. Basic unstyled React screen and FastAPI: text input to ad copy with Sarvam 105B.
-2. Record/upload and voice input with Saaras, with an editable transcript.
-3. Voiceover with Bulbul, with play and download.
+## 8. Rules
+- Read docs.sarvam.ai before changing any Sarvam call. Do not guess names or limits.
+- Never open or print .env. The key stays in the backend. Never commit .env.
+- Clear errors for bad audio, rate limit and no credits. No automatic API loops.
+- Do one step at a time, say how to test it, then stop so I can commit.
 
-## After the MVP, in this order
-4. Brand voice: paste 2 or 3 old messages and follow their style (prompt only, no training).
-5. Business type selector: home business, boutique, salon, food, shop.
-6. Product photo upload, shown in the post preview (no image generation).
-7. UI polish: large mic button, visible recording and progress states, Instagram and
-   WhatsApp style result cards, copy buttons, a clearly labelled sample, readable Hindi font.
-8. Deployment, README with setup steps, demo video.
+## 9. Build order and timeline
+ (a) deploy what exists, (b) projects and saved profile.
+ (c) occasion, 3 ideas, chosen content, (d) history, (e) change requests.
+ (f) image ad, (g) video ad, (h) share, (i) landing page and UI polish, redeploy.
+ testing, README, demo video, submission.
+AI image or video generation, direct Canva integration, direct social posting,
+accounts and sync, brand voice from uploaded ads.
+Optional only if everything works: simple RAG over 30 to 50 idea notes in a JSON file,
+with an on/off switch and no vector database.
 
+Start with step (a) only.
+and dont commit your self , complete the task , then tell to review and then on user permissions , commit it.
 
-## Timeline
-Steps 1 to 3 by 27 Dec. Steps 4 to 7 and a first deployment on 28 Dec.
-Final README, demo video and submission on 29 Dec. If time runs short, drop step 6, then 5.
-
-Start with step 1 only, and tell me how to test it.
+Build everything from scratch. Don't use some existing thing. The only thing which will be kept as is is what we were using of Sarvam. If something is additionally needed from Sarvam, then we can use it, but all the other things, like frontend or backend, whichever we have built, need to be revised and need to be created from scratch. Nothing which is present from previous should be used. 
