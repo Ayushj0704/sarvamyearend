@@ -1,0 +1,481 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import {
+  DATA_VERSION,
+  PROMPT_HISTORY_LIMIT,
+  buildPromptContext,
+  createEmptyProfile,
+  createEmptyStore,
+  createProject,
+  createSavedAd,
+  normalizeStore,
+  validateProfile,
+} from '../src/features/projects/model.js'
+import {
+  STORAGE_KEY,
+  STORAGE_MESSAGES,
+  loadStore,
+  saveStore,
+} from '../src/features/projects/storage.js'
+
+const VALID_PROFILE = {
+  businessName: '  Meera Candles ',
+  products: 'Handmade soy candles, gift sets',
+  prices: 'Gift set ₹499',
+  tone: 'friendly',
+  language: 'en',
+}
+
+const VALID_AD = {
+  occasion: 'New Year',
+  idea: {
+    title: 'A brighter start',
+    reason: 'New Year is a natural gifting moment for candles.',
+  },
+  content: {
+    instagramCaption: 'Light up the new year with handmade candles.',
+    whatsappMessage: 'Planning a New Year gift? Our candle sets are ready to order.',
+    videoScript: 'Show the candle being lit. End on the gift set.',
+    voiceoverScript: 'Light up the new year with handmade candles.',
+  },
+  language: 'en',
+}
+
+function makeAd(occasion, timestamp) {
+  return createSavedAd(
+    { ...VALID_AD, occasion },
+    { id: `ad_${occasion}`, now: timestamp },
+  )
+}
+
+function makeStore() {
+  const project = createProject(VALID_PROFILE, {
+    id: 'prj_1',
+    now: '2026-01-01T10:00:00.000Z',
+  })
+  project.ads = [
+    makeAd('Diwali', '2026-01-02T10:00:00.000Z'),
+    makeAd('Christmas', '2026-01-03T10:00:00.000Z'),
+  ]
+  return {
+    version: DATA_VERSION,
+    projects: [project],
+  }
+}
+
+function createFakeStorage(initialValue) {
+  const items = new Map()
+  if (initialValue !== undefined) items.set(STORAGE_KEY, initialValue)
+
+  return {
+    items,
+    getItem(key) {
+      return items.has(key) ? items.get(key) : null
+    },
+    setItem(key, value) {
+      items.set(key, String(value))
+    },
+  }
+}
+
+test('profile defaults and strict validation', () => {
+  assert.deepEqual(createEmptyProfile(), {
+    businessName: '',
+    products: '',
+    prices: '',
+    tone: 'friendly',
+    language: 'en',
+  })
+
+  const empty = validateProfile({})
+  assert.equal(empty.valid, false)
+  assert.equal(empty.profile, null)
+  assert.ok(empty.errors.businessName)
+  assert.ok(empty.errors.products)
+  assert.ok(empty.errors.tone)
+  assert.ok(empty.errors.language)
+  assert.equal(empty.errors.prices, undefined)
+
+  const badChoices = validateProfile({
+    businessName: 'Meera',
+    products: 'Candles',
+    prices: '',
+    tone: 'loud',
+    language: 'fr',
+  })
+  assert.equal(badChoices.valid, false)
+  assert.ok(badChoices.errors.tone)
+  assert.ok(badChoices.errors.language)
+
+  const tooLong = validateProfile({
+    ...VALID_PROFILE,
+    businessName: 'x'.repeat(81),
+    prices: 'p'.repeat(501),
+  })
+  assert.equal(tooLong.valid, false)
+  assert.ok(tooLong.errors.businessName)
+  assert.ok(tooLong.errors.prices)
+
+  const valid = validateProfile(VALID_PROFILE)
+  assert.equal(valid.valid, true)
+  assert.deepEqual(valid.profile, {
+    businessName: 'Meera Candles',
+    products: 'Handmade soy candles, gift sets',
+    prices: 'Gift set ₹499',
+    tone: 'friendly',
+    language: 'en',
+  })
+})
+
+test('createProject creates a clean project and rejects incomplete profiles', () => {
+  const project = createProject(VALID_PROFILE, {
+    id: 'prj_test',
+    now: '2026-02-01T09:30:00.000Z',
+  })
+
+  assert.deepEqual(project, {
+    id: 'prj_test',
+    createdAt: '2026-02-01T09:30:00.000Z',
+    updatedAt: '2026-02-01T09:30:00.000Z',
+    profile: {
+      businessName: 'Meera Candles',
+      products: 'Handmade soy candles, gift sets',
+      prices: 'Gift set ₹499',
+      tone: 'friendly',
+      language: 'en',
+    },
+    ads: [],
+  })
+
+  assert.throws(
+    () => createProject({ businessName: 'Only a name' }),
+    (error) =>
+      error.name === 'ProfileValidationError' &&
+      Boolean(error.errors.products),
+  )
+})
+
+test('createSavedAd creates a finalised ad and rejects empty records', () => {
+  const ad = createSavedAd(
+    { ...VALID_AD, occasion: '  New Year  ' },
+    { id: 'ad_test', now: '2026-02-02T09:30:00.000Z' },
+  )
+
+  assert.deepEqual(ad, {
+    id: 'ad_test',
+    createdAt: '2026-02-02T09:30:00.000Z',
+    updatedAt: '2026-02-02T09:30:00.000Z',
+    occasion: 'New Year',
+    idea: VALID_AD.idea,
+    content: VALID_AD.content,
+    language: 'en',
+  })
+
+  assert.throws(() => createSavedAd({ content: VALID_AD.content }))
+  assert.throws(() => createSavedAd({ occasion: 'New Year', content: {} }))
+})
+
+test('normalizeStore leaves a valid store unchanged', () => {
+  const store = makeStore()
+  const result = normalizeStore(store, {
+    now: '2026-06-01T00:00:00.000Z',
+  })
+  assert.ok(result)
+  assert.equal(result.changed, false)
+  assert.deepEqual(result.store, store)
+})
+
+test('normalizeStore repairs damaged data and skips unusable records', () => {
+  const now = '2026-06-01T00:00:00.000Z'
+  const store = {
+    version: DATA_VERSION,
+    projects: [
+      {
+        id: 'prj_good',
+        profile: {
+          businessName: '  Meera Candles  ',
+          products: 'Candles',
+          prices: 499,
+          tone: 'unknown-tone',
+          language: 'fr',
+        },
+        ads: [
+          { ...VALID_AD, id: 'ad_keep' },
+          { ...VALID_AD, id: 'ad_keep' },
+          { ...VALID_AD, id: 'ad_empty', content: {} },
+          { ...VALID_AD, occasion: '' },
+          'not an ad',
+        ],
+      },
+      { id: 'prj_good', profile: VALID_PROFILE },
+      { id: 'prj_incomplete', profile: { businessName: 'No products' } },
+      null,
+      {
+        id: 'prj_two',
+        createdAt: 'not-a-date',
+        updatedAt: 'not-a-date',
+        profile: { ...VALID_PROFILE, language: 'hi' },
+        ads: 'not an array',
+      },
+    ],
+  }
+
+  const result = normalizeStore(store, { now })
+  assert.ok(result)
+  assert.equal(result.changed, true)
+  assert.equal(result.store.version, DATA_VERSION)
+  assert.equal(result.store.projects.length, 2)
+
+  const [first, second] = result.store.projects
+  assert.equal(first.id, 'prj_good')
+  assert.equal(first.profile.businessName, 'Meera Candles')
+  assert.equal(first.profile.prices, '')
+  assert.equal(first.profile.tone, 'friendly')
+  assert.equal(first.profile.language, 'en')
+  assert.equal(first.createdAt, now)
+  assert.equal(first.updatedAt, now)
+  assert.deepEqual(
+    first.ads.map((ad) => ad.id),
+    ['ad_keep'],
+  )
+  assert.equal(first.ads[0].createdAt, now)
+
+  assert.equal(second.id, 'prj_two')
+  assert.equal(second.profile.language, 'hi')
+  assert.deepEqual(second.ads, [])
+})
+
+test('normalizeStore rejects wrong versions and unusable root values', () => {
+  const now = '2026-06-01T00:00:00.000Z'
+  assert.equal(normalizeStore(null, { now }), null)
+  assert.equal(normalizeStore([], { now }), null)
+  assert.equal(normalizeStore({ version: 99, projects: [] }, { now }), null)
+  assert.equal(normalizeStore({ version: DATA_VERSION }, { now }), null)
+
+  const empty = normalizeStore(
+    { version: DATA_VERSION, projects: [] },
+    { now },
+  )
+  assert.deepEqual(empty, {
+    store: { version: DATA_VERSION, projects: [] },
+    changed: false,
+  })
+})
+
+test('buildPromptContext sends only the profile and the last 3 finalised ads', () => {
+  const project = createProject(VALID_PROFILE, {
+    id: 'prj_1',
+    now: '2026-01-01T00:00:00.000Z',
+  })
+  project.ads = [
+    makeAd('oldest', '2026-01-02T00:00:00.000Z'),
+    makeAd('third', '2026-01-03T00:00:00.000Z'),
+    makeAd('second', '2026-01-04T00:00:00.000Z'),
+    makeAd('old-middle', '2026-01-02T12:00:00.000Z'),
+    makeAd('newest', '2026-01-05T00:00:00.000Z'),
+  ]
+
+  const context = buildPromptContext(project, 10)
+  assert.equal(PROMPT_HISTORY_LIMIT, 3)
+  assert.equal(context.recentAds.length, 3)
+  assert.deepEqual(
+    context.recentAds.map((ad) => ad.occasion),
+    ['newest', 'second', 'third'],
+  )
+  assert.equal(context.profile.businessName, 'Meera Candles')
+  assert.deepEqual(Object.keys(context).sort(), ['profile', 'recentAds'])
+
+  const serialized = JSON.stringify(context)
+  assert.equal(serialized.includes('prj_1'), false)
+  assert.equal(serialized.includes('ad_newest'), false)
+  assert.equal(serialized.includes('createdAt'), false)
+  assert.equal(serialized.includes('updatedAt'), false)
+  assert.equal(serialized.includes('oldest'), false)
+
+  const two = buildPromptContext(project, 2)
+  assert.deepEqual(
+    two.recentAds.map((ad) => ad.occasion),
+    ['newest', 'second'],
+  )
+
+  const none = buildPromptContext(project, 0)
+  assert.deepEqual(none.recentAds, [])
+
+  const emptyProject = createProject(VALID_PROFILE, { id: 'prj_empty' })
+  assert.deepEqual(buildPromptContext(emptyProject).recentAds, [])
+})
+
+test('loadStore returns an empty store when nothing is saved', () => {
+  const storage = createFakeStorage()
+  const result = loadStore(storage)
+  assert.equal(result.status, 'empty')
+  assert.equal(result.message, '')
+  assert.deepEqual(result.store, createEmptyStore())
+})
+
+test('saveStore and loadStore round-trip a valid store', () => {
+  const storage = createFakeStorage()
+  const store = makeStore()
+
+  assert.deepEqual(saveStore(store, storage), { ok: true })
+  assert.equal(storage.items.has(STORAGE_KEY), true)
+
+  const loaded = loadStore(storage)
+  assert.equal(loaded.status, 'ok')
+  assert.equal(loaded.message, '')
+  assert.deepEqual(loaded.store, store)
+})
+
+test('loadStore recovers from broken JSON and wrong-shaped data', () => {
+  for (const raw of [
+    '{not json',
+    'null',
+    '[]',
+    JSON.stringify({ version: 99, projects: [] }),
+    JSON.stringify({ version: DATA_VERSION, projects: 'nope' }),
+  ]) {
+    const result = loadStore(createFakeStorage(raw))
+    assert.equal(result.status, 'recovered')
+    assert.equal(result.message, STORAGE_MESSAGES.corrupt)
+    assert.deepEqual(result.store, createEmptyStore())
+  }
+})
+
+test('loadStore salvages usable data and reports the repaired damage', () => {
+  const saved = makeStore()
+  saved.projects[0].ads.push({
+    ...VALID_AD,
+    id: 'ad_broken',
+    content: {},
+  })
+  saved.projects.push({ id: 'prj_broken' })
+
+  const result = loadStore(createFakeStorage(JSON.stringify(saved)))
+  assert.equal(result.status, 'recovered')
+  assert.equal(result.message, STORAGE_MESSAGES.repaired)
+  assert.equal(result.store.projects.length, 1)
+  assert.equal(result.store.projects[0].ads.length, 2)
+  assert.ok(result.store.projects[0].createdAt)
+})
+
+test('storage unavailability never throws', () => {
+  const store = makeStore()
+
+  assert.deepEqual(loadStore(null).store, createEmptyStore())
+  assert.equal(loadStore(null).status, 'unavailable')
+  assert.equal(loadStore(null).message, STORAGE_MESSAGES.unavailable)
+
+  const saveResult = saveStore(store, null)
+  assert.equal(saveResult.ok, false)
+  assert.equal(saveResult.reason, 'unavailable')
+  assert.equal(saveResult.message, STORAGE_MESSAGES.unavailable)
+
+  const throwingStorage = {
+    getItem() {
+      throw new Error('SecurityError')
+    },
+    setItem() {
+      throw new Error('SecurityError')
+    },
+  }
+  assert.equal(loadStore(throwingStorage).status, 'unavailable')
+  assert.equal(saveStore(store, throwingStorage).ok, false)
+  assert.equal(saveStore(store, throwingStorage).reason, 'unknown')
+})
+
+test('saveStore reports full storage without throwing or corrupting existing data', () => {
+  const storage = createFakeStorage()
+  const store = makeStore()
+  assert.equal(saveStore(store, storage).ok, true)
+  const before = storage.items.get(STORAGE_KEY)
+
+  storage.setItem = () => {
+    const error = new Error('Quota exceeded')
+    error.name = 'QuotaExceededError'
+    throw error
+  }
+
+  const result = saveStore(store, storage)
+  assert.deepEqual(result, {
+    ok: false,
+    reason: 'quota',
+    message: STORAGE_MESSAGES.full,
+  })
+  assert.equal(storage.items.get(STORAGE_KEY), before)
+})
+
+test('saveStore treats the legacy quota code as full and rejects invalid data', () => {
+  const store = makeStore()
+  const legacyQuotaStorage = {
+    getItem: () => null,
+    setItem() {
+      const error = new Error('Quota exceeded')
+      error.code = 22
+      throw error
+    },
+  }
+  assert.equal(saveStore(store, legacyQuotaStorage).reason, 'quota')
+
+  let writes = 0
+  const untouchedStorage = {
+    getItem: () => null,
+    setItem() {
+      writes += 1
+    },
+  }
+
+  for (const invalidStore of [
+    null,
+    { projects: [] },
+    { version: 99, projects: [] },
+    { version: DATA_VERSION, projects: 'not an array' },
+  ]) {
+    const result = saveStore(invalidStore, untouchedStorage)
+    assert.equal(result.ok, false)
+    assert.equal(result.reason, 'invalid')
+    assert.equal(result.message, STORAGE_MESSAGES.invalid)
+  }
+  assert.equal(writes, 0)
+})
+
+test('saveStore normalizes data before writing', () => {
+  const storage = createFakeStorage()
+  const store = makeStore()
+
+  const result = saveStore(store, storage)
+  assert.equal(result.ok, true)
+  assert.deepEqual(JSON.parse(storage.items.get(STORAGE_KEY)), store)
+})
+
+test('saveStore accepts valid data regardless of object key order', () => {
+  const storage = createFakeStorage()
+  const store = makeStore()
+  const reordered = {
+    projects: store.projects.map((project) => ({
+      ads: project.ads.map((ad) => ({
+        language: ad.language,
+        content: ad.content,
+        idea: ad.idea,
+        occasion: ad.occasion,
+        updatedAt: ad.updatedAt,
+        createdAt: ad.createdAt,
+        id: ad.id,
+      })),
+      profile: {
+        language: project.profile.language,
+        tone: project.profile.tone,
+        prices: project.profile.prices,
+        products: project.profile.products,
+        businessName: project.profile.businessName,
+      },
+      updatedAt: project.updatedAt,
+      createdAt: project.createdAt,
+      id: project.id,
+    })),
+    version: store.version,
+  }
+
+  assert.deepEqual(saveStore(reordered, storage), { ok: true })
+  assert.deepEqual(loadStore(storage).store, store)
+})

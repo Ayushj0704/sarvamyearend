@@ -1,0 +1,388 @@
+/**
+ * Data definitions for AutoAd projects and saved (finalised) ads.
+ *
+ * Stored shape:
+ * {
+ *   version: 1,
+ *   projects: [{
+ *     id, createdAt, updatedAt,
+ *     profile: { businessName, products, prices, tone, language },
+ *     ads: [{
+ *       id, createdAt, updatedAt,
+ *       occasion,
+ *       idea: { title, reason },
+ *       content: { instagramCaption, whatsappMessage, videoScript, voiceoverScript },
+ *       language
+ *     }]
+ *   }]
+ * }
+ */
+
+export const DATA_VERSION = 1
+
+export const LANGUAGES = Object.freeze([
+  { code: 'en', label: 'English' },
+  { code: 'hi', label: 'हिन्दी' },
+])
+export const LANGUAGE_CODES = Object.freeze(LANGUAGES.map((item) => item.code))
+export const DEFAULT_LANGUAGE = 'en'
+
+export const TONES = Object.freeze([
+  { value: 'friendly', label: 'Friendly & warm' },
+  { value: 'playful', label: 'Playful & fun' },
+  { value: 'festive', label: 'Festive & lively' },
+  { value: 'premium', label: 'Premium & polished' },
+  { value: 'simple', label: 'Simple & direct' },
+])
+export const TONE_VALUES = Object.freeze(TONES.map((item) => item.value))
+export const DEFAULT_TONE = 'friendly'
+
+export const PROFILE_LIMITS = Object.freeze({
+  businessName: 80,
+  products: 1200,
+  prices: 500,
+})
+
+export const AD_LIMITS = Object.freeze({
+  occasion: 500,
+  ideaTitle: 160,
+  ideaReason: 600,
+  contentPiece: 4000,
+})
+
+// Only the profile and the most recent 3 finalised ads are ever sent to the model.
+export const PROMPT_HISTORY_LIMIT = 3
+
+export function getLanguageLabel(code) {
+  return LANGUAGES.find((language) => language.code === code)?.label ?? code
+}
+
+export function getToneLabel(value) {
+  return TONES.find((tone) => tone.value === value)?.label ?? value
+}
+
+const isRecord = (value) =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const stableStringify = (value) => {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => stableStringify(item)).join(',')}]`
+  }
+  if (isRecord(value)) {
+    const entries = Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`)
+    return `{${entries.join(',')}}`
+  }
+  return JSON.stringify(value) ?? 'undefined'
+}
+
+const asText = (value) => (typeof value === 'string' ? value.trim() : '')
+
+const clipText = (value, maxLength) => {
+  const text = asText(value)
+  return text.length > maxLength ? text.slice(0, maxLength).trimEnd() : text
+}
+
+const asId = (value) => {
+  const id = asText(value)
+  return id && id.length <= 120 ? id : ''
+}
+
+const toIsoDate = (value, fallback) => {
+  if (typeof value !== 'string' && typeof value !== 'number') return fallback
+  const date = new Date(value)
+  return Number.isNaN(date.getTime()) ? fallback : date.toISOString()
+}
+
+export function createId(prefix = 'id') {
+  const uuid = globalThis.crypto?.randomUUID?.()
+  const suffix =
+    uuid ??
+    `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`
+  return `${prefix}_${suffix}`
+}
+
+export function createEmptyProfile() {
+  return {
+    businessName: '',
+    products: '',
+    prices: '',
+    tone: DEFAULT_TONE,
+    language: DEFAULT_LANGUAGE,
+  }
+}
+
+/**
+ * Strict validation for the project setup form.
+ * Returns field-level errors and the cleaned profile when valid.
+ */
+export function validateProfile(input) {
+  const raw = isRecord(input) ? input : {}
+  const businessName = asText(raw.businessName)
+  const products = asText(raw.products)
+  const prices = asText(raw.prices)
+  const tone = asText(raw.tone)
+  const language = asText(raw.language)
+  const errors = {}
+
+  if (!businessName) {
+    errors.businessName = 'Enter your business name.'
+  } else if (businessName.length > PROFILE_LIMITS.businessName) {
+    errors.businessName = `Keep your business name under ${PROFILE_LIMITS.businessName} characters.`
+  }
+
+  if (!products) {
+    errors.products = 'List at least one product or service.'
+  } else if (products.length > PROFILE_LIMITS.products) {
+    errors.products = `Keep products under ${PROFILE_LIMITS.products} characters.`
+  }
+
+  if (prices.length > PROFILE_LIMITS.prices) {
+    errors.prices = `Keep prices under ${PROFILE_LIMITS.prices} characters.`
+  }
+
+  if (!TONE_VALUES.includes(tone)) {
+    errors.tone = 'Choose a tone for your business.'
+  }
+
+  if (!LANGUAGE_CODES.includes(language)) {
+    errors.language = 'Choose a language for your ads.'
+  }
+
+  const valid = Object.keys(errors).length === 0
+  return {
+    valid,
+    errors,
+    profile: valid
+      ? { businessName, products, prices, tone, language }
+      : null,
+  }
+}
+
+export function isProfileComplete(profile) {
+  return validateProfile(profile).valid
+}
+
+/**
+ * Tolerant profile cleanup for data loaded from storage.
+ * Missing or unsupported choices fall back to safe defaults.
+ */
+export function normalizeProfile(input) {
+  const raw = isRecord(input) ? input : {}
+  return {
+    businessName: clipText(raw.businessName, PROFILE_LIMITS.businessName),
+    products: clipText(raw.products, PROFILE_LIMITS.products),
+    prices: clipText(raw.prices, PROFILE_LIMITS.prices),
+    tone: TONE_VALUES.includes(raw.tone) ? raw.tone : DEFAULT_TONE,
+    language: LANGUAGE_CODES.includes(raw.language)
+      ? raw.language
+      : DEFAULT_LANGUAGE,
+  }
+}
+
+function normalizeContent(input) {
+  const raw = isRecord(input) ? input : {}
+  return {
+    instagramCaption: clipText(
+      raw.instagramCaption,
+      AD_LIMITS.contentPiece,
+    ),
+    whatsappMessage: clipText(raw.whatsappMessage, AD_LIMITS.contentPiece),
+    videoScript: clipText(raw.videoScript, AD_LIMITS.contentPiece),
+    voiceoverScript: clipText(raw.voiceoverScript, AD_LIMITS.contentPiece),
+  }
+}
+
+function normalizeIdea(input) {
+  const raw = isRecord(input) ? input : {}
+  return {
+    title: clipText(raw.title, AD_LIMITS.ideaTitle),
+    reason: clipText(raw.reason, AD_LIMITS.ideaReason),
+  }
+}
+
+export function createEmptyContent() {
+  return {
+    instagramCaption: '',
+    whatsappMessage: '',
+    videoScript: '',
+    voiceoverScript: '',
+  }
+}
+
+export function createEmptyStore() {
+  return { version: DATA_VERSION, projects: [] }
+}
+
+export function createProject(
+  profileInput,
+  { id = createId('prj'), now = new Date().toISOString() } = {},
+) {
+  const check = validateProfile(profileInput)
+  if (!check.valid) {
+    const error = new Error('Project profile is incomplete.')
+    error.name = 'ProfileValidationError'
+    error.errors = check.errors
+    throw error
+  }
+
+  const timestamp = toIsoDate(now, new Date().toISOString())
+  return {
+    id: asId(id) || createId('prj'),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    profile: check.profile,
+    ads: [],
+  }
+}
+
+/**
+ * Tolerant cleanup of one saved ad. Returns null when the record is unusable.
+ */
+export function normalizeSavedAd(
+  input,
+  now = new Date().toISOString(),
+) {
+  if (!isRecord(input)) return null
+
+  const id = asId(input.id)
+  const occasion = clipText(input.occasion, AD_LIMITS.occasion)
+  if (!id || !occasion) return null
+
+  const content = normalizeContent(input.content)
+  if (!Object.values(content).some(Boolean)) return null
+
+  const fallbackNow = toIsoDate(now, new Date().toISOString())
+  const createdAt = toIsoDate(input.createdAt, fallbackNow)
+  const updatedAt = toIsoDate(input.updatedAt, createdAt)
+
+  return {
+    id,
+    createdAt,
+    updatedAt,
+    occasion,
+    idea: normalizeIdea(input.idea),
+    content,
+    language: LANGUAGE_CODES.includes(input.language)
+      ? input.language
+      : DEFAULT_LANGUAGE,
+  }
+}
+
+export function createSavedAd(
+  input,
+  { id = createId('ad'), now = new Date().toISOString() } = {},
+) {
+  const raw = isRecord(input) ? input : {}
+  const occasion = clipText(raw.occasion, AD_LIMITS.occasion)
+  if (!occasion) {
+    throw new Error('An ad needs an occasion before it can be saved.')
+  }
+
+  const content = normalizeContent(raw.content)
+  if (!Object.values(content).some(Boolean)) {
+    throw new Error('An ad needs at least one piece of content before it can be saved.')
+  }
+
+  const timestamp = toIsoDate(now, new Date().toISOString())
+  return {
+    id: asId(id) || createId('ad'),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+    occasion,
+    idea: normalizeIdea(raw.idea),
+    content,
+    language: LANGUAGE_CODES.includes(raw.language)
+      ? raw.language
+      : DEFAULT_LANGUAGE,
+  }
+}
+
+/**
+ * Tolerant cleanup of one project. Returns null when the project is unusable.
+ */
+export function normalizeProject(input, now = new Date().toISOString()) {
+  if (!isRecord(input)) return null
+
+  const id = asId(input.id)
+  if (!id) return null
+
+  const profile = normalizeProfile(input.profile)
+  if (!profile.businessName || !profile.products) return null
+
+  const fallbackNow = toIsoDate(now, new Date().toISOString())
+  const createdAt = toIsoDate(input.createdAt, fallbackNow)
+  const updatedAt = toIsoDate(input.updatedAt, createdAt)
+
+  const ads = []
+  const seenAdIds = new Set()
+  for (const rawAd of Array.isArray(input.ads) ? input.ads : []) {
+    const ad = normalizeSavedAd(rawAd, fallbackNow)
+    if (!ad || seenAdIds.has(ad.id)) continue
+    seenAdIds.add(ad.id)
+    ads.push(ad)
+  }
+
+  return { id, createdAt, updatedAt, profile, ads }
+}
+
+/**
+ * Tolerant cleanup of the whole store.
+ * Returns null when the stored value is not a usable AutoAd store.
+ */
+export function normalizeStore(input, { now = new Date().toISOString() } = {}) {
+  if (
+    !isRecord(input) ||
+    input.version !== DATA_VERSION ||
+    !Array.isArray(input.projects)
+  ) {
+    return null
+  }
+
+  const projects = []
+  const seenProjectIds = new Set()
+  for (const rawProject of input.projects) {
+    const project = normalizeProject(rawProject, now)
+    if (!project || seenProjectIds.has(project.id)) continue
+    seenProjectIds.add(project.id)
+    projects.push(project)
+  }
+
+  const store = { version: DATA_VERSION, projects }
+  return {
+    store,
+    changed: stableStringify(store) !== stableStringify(input),
+  }
+}
+
+/**
+ * The only project data that should be sent to the model:
+ * the profile plus the last 2-3 finalised ads (3 by default, never more).
+ */
+export function buildPromptContext(project, limit = PROMPT_HISTORY_LIMIT) {
+  const requestedLimit = Number.isFinite(limit)
+    ? Math.trunc(limit)
+    : PROMPT_HISTORY_LIMIT
+  const safeLimit = Math.max(
+    0,
+    Math.min(PROMPT_HISTORY_LIMIT, requestedLimit),
+  )
+
+  const profile = normalizeProfile(project?.profile)
+  const now = new Date().toISOString()
+  const ads = (Array.isArray(project?.ads) ? project.ads : [])
+    .map((ad) => normalizeSavedAd(ad, now))
+    .filter(Boolean)
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+
+  return {
+    profile,
+    recentAds: ads.slice(0, safeLimit).map((ad) => ({
+      occasion: ad.occasion,
+      idea: { title: ad.idea.title, reason: ad.idea.reason },
+      content: { ...ad.content },
+      language: ad.language,
+    })),
+  }
+}

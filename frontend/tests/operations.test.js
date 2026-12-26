@@ -1,0 +1,194 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+
+import {
+  DATA_VERSION,
+  createEmptyStore,
+  createSavedAd,
+} from '../src/features/projects/model.js'
+import {
+  addProject,
+  findProject,
+  listProjects,
+  updateProjectProfile,
+} from '../src/features/projects/operations.js'
+import {
+  loadStore,
+  saveStore,
+} from '../src/features/projects/storage.js'
+
+const PROFILE = {
+  businessName: 'Meera Candles',
+  products: 'Handmade soy candles\nGift sets',
+  prices: '',
+  tone: 'friendly',
+  language: 'en',
+}
+
+function makeFakeStorage() {
+  const items = new Map()
+  return {
+    items,
+    getItem: (key) => (items.has(key) ? items.get(key) : null),
+    setItem: (key, value) => items.set(key, String(value)),
+  }
+}
+
+test('addProject appends a project without mutating the existing store', () => {
+  const store = createEmptyStore()
+  const result = addProject(store, PROFILE, {
+    id: 'prj_first',
+    now: '2026-03-01T10:00:00.000Z',
+  })
+
+  assert.deepEqual(store, createEmptyStore())
+  assert.notEqual(result.store, store)
+  assert.equal(result.store.version, DATA_VERSION)
+  assert.equal(result.store.projects.length, 1)
+  assert.equal(result.project.id, 'prj_first')
+  assert.equal(result.store.projects[0], result.project)
+  assert.equal(result.project.profile.businessName, 'Meera Candles')
+  assert.equal(result.project.createdAt, '2026-03-01T10:00:00.000Z')
+  assert.equal(result.project.updatedAt, '2026-03-01T10:00:00.000Z')
+  assert.deepEqual(result.project.ads, [])
+})
+
+test('addProject rejects an invalid profile', () => {
+  assert.throws(
+    () => addProject(createEmptyStore(), { businessName: 'No products' }),
+    (error) =>
+      error.name === 'ProfileValidationError' &&
+      Boolean(error.errors.products),
+  )
+})
+
+test('updateProjectProfile updates one project and keeps its ads', () => {
+  const first = addProject(createEmptyStore(), PROFILE, {
+    id: 'prj_first',
+    now: '2026-03-01T10:00:00.000Z',
+  })
+  const second = addProject(first.store, {
+    ...PROFILE,
+    businessName: 'Second Shop',
+  }, {
+    id: 'prj_second',
+    now: '2026-03-02T10:00:00.000Z',
+  })
+  const ad = createSavedAd(
+    {
+      occasion: 'Holi',
+      idea: { title: 'Colourful gifting', reason: 'Holi is coming.' },
+      content: { instagramCaption: 'Happy Holi' },
+      language: 'en',
+    },
+    { id: 'ad_first', now: '2026-03-03T10:00:00.000Z' },
+  )
+  const before = {
+    ...second.store,
+    projects: second.store.projects.map((project) =>
+      project.id === 'prj_first' ? { ...project, ads: [ad] } : project,
+    ),
+  }
+
+  const result = updateProjectProfile(
+    before,
+    'prj_first',
+    {
+      ...PROFILE,
+      businessName: 'Meera Candle Studio',
+      prices: 'Gift set ₹499',
+      tone: 'festive',
+      language: 'hi',
+    },
+    { now: '2026-03-04T10:00:00.000Z' },
+  )
+
+  assert.equal(before.projects[0].profile.businessName, 'Meera Candles')
+  assert.equal(result.project.id, 'prj_first')
+  assert.equal(result.project.createdAt, '2026-03-01T10:00:00.000Z')
+  assert.equal(result.project.updatedAt, '2026-03-04T10:00:00.000Z')
+  assert.equal(result.project.profile.businessName, 'Meera Candle Studio')
+  assert.equal(result.project.profile.prices, 'Gift set ₹499')
+  assert.equal(result.project.profile.tone, 'festive')
+  assert.equal(result.project.profile.language, 'hi')
+  assert.deepEqual(result.project.ads, [ad])
+  assert.equal(result.store.projects[0].id, 'prj_first')
+  assert.equal(result.store.projects[1].id, 'prj_second')
+  assert.equal(result.store.projects[1].profile.businessName, 'Second Shop')
+})
+
+test('updateProjectProfile reports missing projects and invalid profiles', () => {
+  const { store } = addProject(createEmptyStore(), PROFILE, {
+    id: 'prj_first',
+    now: '2026-03-01T10:00:00.000Z',
+  })
+
+  assert.throws(
+    () => updateProjectProfile(store, 'missing', PROFILE),
+    (error) => error.name === 'ProjectNotFoundError',
+  )
+  assert.throws(
+    () =>
+      updateProjectProfile(store, 'prj_first', {
+        ...PROFILE,
+        businessName: '',
+      }),
+    (error) =>
+      error.name === 'ProfileValidationError' &&
+      Boolean(error.errors.businessName),
+  )
+})
+
+test('listProjects returns newest-updated first without changing the store', () => {
+  const first = addProject(createEmptyStore(), PROFILE, {
+    id: 'prj_old',
+    now: '2026-03-01T10:00:00.000Z',
+  })
+  const second = addProject(first.store, PROFILE, {
+    id: 'prj_new',
+    now: '2026-03-02T10:00:00.000Z',
+  })
+  const third = addProject(second.store, PROFILE, {
+    id: 'prj_middle',
+    now: '2026-03-03T10:00:00.000Z',
+  })
+  const updated = updateProjectProfile(
+    third.store,
+    'prj_old',
+    PROFILE,
+    { now: '2026-03-04T10:00:00.000Z' },
+  )
+
+  const orderBefore = updated.store.projects.map((project) => project.id)
+  const listed = listProjects(updated.store)
+  assert.deepEqual(
+    listed.map((project) => project.id),
+    ['prj_old', 'prj_middle', 'prj_new'],
+  )
+  assert.deepEqual(
+    updated.store.projects.map((project) => project.id),
+    orderBefore,
+  )
+  assert.equal(findProject(updated.store, 'prj_middle')?.id, 'prj_middle')
+  assert.equal(findProject(updated.store, 'missing'), null)
+})
+
+test('project operations produce stores that persist and reload cleanly', () => {
+  const storage = makeFakeStorage()
+  const added = addProject(createEmptyStore(), PROFILE, {
+    id: 'prj_first',
+    now: '2026-03-01T10:00:00.000Z',
+  })
+  const updated = updateProjectProfile(
+    added.store,
+    'prj_first',
+    { ...PROFILE, tone: 'simple' },
+    { now: '2026-03-02T10:00:00.000Z' },
+  )
+
+  assert.deepEqual(saveStore(updated.store, storage), { ok: true })
+  const loaded = loadStore(storage)
+  assert.equal(loaded.status, 'ok')
+  assert.deepEqual(loaded.store, updated.store)
+  assert.equal(loaded.store.projects[0].profile.tone, 'simple')
+})

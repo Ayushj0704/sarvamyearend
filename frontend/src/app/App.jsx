@@ -1,0 +1,122 @@
+import { useCallback, useState } from 'react'
+import AppShell from '../components/AppShell.jsx'
+import Notice from '../components/Notice.jsx'
+import ProjectFormPage from '../features/projects/pages/ProjectFormPage.jsx'
+import ProjectPage from '../features/projects/pages/ProjectPage.jsx'
+import ProjectsPage from '../features/projects/pages/ProjectsPage.jsx'
+import { findProject, listProjects } from '../features/projects/operations.js'
+import { loadStore, saveStore } from '../features/projects/storage.js'
+import NotFoundPage from '../pages/NotFoundPage.jsx'
+import { RouterProvider } from './router.jsx'
+import { useRouter } from './router-context.js'
+
+function decodeRouteId(value) {
+  try {
+    return decodeURIComponent(value)
+  } catch {
+    return ''
+  }
+}
+
+function AutoAdApp() {
+  const { path, navigate } = useRouter()
+  const [loadResult] = useState(() => loadStore())
+  const [store, setStore] = useState(loadResult.store)
+  const [banner, setBanner] = useState(() => {
+    if (!loadResult.message) return null
+    return {
+      tone: loadResult.status === 'unavailable' ? 'warning' : 'info',
+      message: loadResult.message,
+      dismissible: loadResult.status !== 'unavailable',
+    }
+  })
+
+  const saveStoreChange = useCallback((nextStore) => {
+    const result = saveStore(nextStore)
+    if (!result.ok) return result
+    setStore(nextStore)
+    setBanner(null)
+    return result
+  }, [])
+
+  let page
+  if (path === '/') {
+    page = <ProjectsPage projects={listProjects(store)} />
+  } else if (path === '/projects/new') {
+    page = (
+      <ProjectFormPage
+        key="new-project"
+        mode="create"
+        store={store}
+        onSaveStore={saveStoreChange}
+        onSaved={(projectId) =>
+          navigate(`/projects/${encodeURIComponent(projectId)}`, {
+            replace: true,
+          })
+        }
+      />
+    )
+  } else {
+    const editMatch = path.match(/^\/projects\/([^/]+)\/edit$/)
+    const viewMatch = path.match(/^\/projects\/([^/]+)$/)
+    const match = editMatch || viewMatch
+    const project = match
+      ? findProject(store, decodeRouteId(match[1]))
+      : null
+
+    if (match && editMatch && project) {
+      page = (
+        <ProjectFormPage
+          key={`edit-${project.id}`}
+          mode="edit"
+          project={project}
+          store={store}
+          onSaveStore={saveStoreChange}
+          onSaved={() =>
+            navigate(`/projects/${encodeURIComponent(project.id)}`, {
+              replace: true,
+            })
+          }
+        />
+      )
+    } else if (match && viewMatch && project) {
+      page = <ProjectPage project={project} />
+    } else if (match) {
+      page = (
+        <NotFoundPage
+          title="Project not found"
+          message="That project doesn't exist in this browser. It may have been removed, or the link may be incomplete."
+        />
+      )
+    } else {
+      page = <NotFoundPage />
+    }
+  }
+
+  return (
+    <AppShell
+      banner={
+        banner ? (
+          <Notice
+            tone={banner.tone}
+            onDismiss={banner.dismissible ? () => setBanner(null) : undefined}
+          >
+            {banner.message}
+          </Notice>
+        ) : null
+      }
+    >
+      {page}
+    </AppShell>
+  )
+}
+
+function App() {
+  return (
+    <RouterProvider>
+      <AutoAdApp />
+    </RouterProvider>
+  )
+}
+
+export default App
