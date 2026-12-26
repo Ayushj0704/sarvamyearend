@@ -2,10 +2,15 @@ import { useCallback, useState } from 'react'
 import AppShell from '../components/AppShell.jsx'
 import Notice from '../components/Notice.jsx'
 import NewAdPage from '../features/ads/pages/NewAdPage.jsx'
+import SavedAdPage from '../features/ads/pages/SavedAdPage.jsx'
 import ProjectFormPage from '../features/projects/pages/ProjectFormPage.jsx'
 import ProjectPage from '../features/projects/pages/ProjectPage.jsx'
 import ProjectsPage from '../features/projects/pages/ProjectsPage.jsx'
-import { findProject, listProjects } from '../features/projects/operations.js'
+import {
+  findProject,
+  findSavedAd,
+  listProjects,
+} from '../features/projects/operations.js'
 import { loadStore, saveStore } from '../features/projects/storage.js'
 import NotFoundPage from '../pages/NotFoundPage.jsx'
 import { RouterProvider } from './router.jsx'
@@ -59,15 +64,39 @@ function AutoAdApp() {
     )
   } else {
     const newAdMatch = path.match(/^\/projects\/([^/]+)\/ads\/new$/)
+    const savedAdMatch = newAdMatch
+      ? null
+      : path.match(/^\/projects\/([^/]+)\/ads\/([^/]+)$/)
     const editMatch = path.match(/^\/projects\/([^/]+)\/edit$/)
     const viewMatch = path.match(/^\/projects\/([^/]+)$/)
-    const match = newAdMatch || editMatch || viewMatch
+    const match = newAdMatch || savedAdMatch || editMatch || viewMatch
     const project = match
       ? findProject(store, decodeRouteId(match[1]))
       : null
 
     if (match && newAdMatch && project) {
-      page = <NewAdPage key={`new-ad-${project.id}`} project={project} />
+      page = (
+        <NewAdPage
+          key={`new-ad-${project.id}`}
+          project={project}
+          store={store}
+          onSaveStore={saveStoreChange}
+        />
+      )
+    } else if (match && savedAdMatch && project) {
+      const savedAd = findSavedAd(project, decodeRouteId(savedAdMatch[2]))
+      page = savedAd ? (
+        <SavedAdPage
+          key={`saved-ad-${project.id}-${savedAd.id}`}
+          project={project}
+          ad={savedAd}
+        />
+      ) : (
+        <NotFoundPage
+          title="Saved ad not found"
+          message="That saved ad doesn't exist in this project. It may have been deleted, or the link may be incomplete."
+        />
+      )
     } else if (match && editMatch && project) {
       page = (
         <ProjectFormPage
@@ -84,7 +113,13 @@ function AutoAdApp() {
         />
       )
     } else if (match && viewMatch && project) {
-      page = <ProjectPage project={project} />
+      page = (
+        <ProjectPage
+          project={project}
+          store={store}
+          onSaveStore={saveStoreChange}
+        />
+      )
     } else if (match) {
       page = (
         <NotFoundPage

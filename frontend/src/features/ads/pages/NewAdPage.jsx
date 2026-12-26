@@ -4,6 +4,7 @@ import Notice from '../../../components/Notice.jsx'
 import Spinner from '../../../components/Spinner.jsx'
 import { ApiError } from '../../../lib/api.js'
 import VoiceInput from '../../voice/VoiceInput.jsx'
+import { addSavedAd } from '../../projects/operations.js'
 import {
   AD_LIMITS,
   getLanguageLabel,
@@ -68,7 +69,7 @@ function ResultCard({ title, text }) {
   )
 }
 
-function NewAdPage({ project }) {
+function NewAdPage({ project, store, onSaveStore }) {
   const { profile } = project
   const [stage, setStage] = useState('occasion')
   const [differentProject, setDifferentProject] = useState(false)
@@ -87,6 +88,11 @@ function NewAdPage({ project }) {
   const [voiceover, setVoiceover] = useState({
     status: 'idle',
     url: '',
+    error: '',
+  })
+  const [saveResult, setSaveResult] = useState({
+    status: 'idle',
+    adId: '',
     error: '',
   })
 
@@ -137,6 +143,10 @@ function NewAdPage({ project }) {
     setVoiceover({ status: 'idle', url: '', error: '' })
   }
 
+  function clearSaveResult() {
+    setSaveResult({ status: 'idle', adId: '', error: '' })
+  }
+
   function handleOccasionChange(event) {
     setOccasion(event.target.value)
     if (occasionError) setOccasionError('')
@@ -177,6 +187,7 @@ function NewAdPage({ project }) {
     setOccasionError('')
     setIdeasError('')
     setDifferentProject(false)
+    clearSaveResult()
     setIsLoadingIdeas(true)
     const controller = createController()
 
@@ -194,6 +205,7 @@ function NewAdPage({ project }) {
         setContent(null)
         setContentError('')
         clearVoiceover()
+        clearSaveResult()
         return
       }
       setDifferentProject(false)
@@ -202,6 +214,7 @@ function NewAdPage({ project }) {
       setContent(null)
       setContentError('')
       clearVoiceover()
+      clearSaveResult()
       setStage('ideas')
     } catch (caught) {
       if (!isMountedRef.current || caught?.name === 'AbortError') return
@@ -219,6 +232,7 @@ function NewAdPage({ project }) {
   function handleChangeOccasion() {
     if (isLoadingContent) return
     clearVoiceover()
+    clearSaveResult()
     setContent(null)
     setContentError('')
     setIdeasError('')
@@ -237,6 +251,7 @@ function NewAdPage({ project }) {
     if (isLoadingContent || !chosenIdea) return
 
     setContentError('')
+    clearSaveResult()
     setIsLoadingContent(true)
     const controller = createController()
 
@@ -249,6 +264,7 @@ function NewAdPage({ project }) {
       })
       if (!isMountedRef.current || controller.signal.aborted) return
       clearVoiceover()
+      clearSaveResult()
       setContent(nextContent)
       setStage('content')
     } catch (caught) {
@@ -304,9 +320,52 @@ function NewAdPage({ project }) {
     }
   }
 
+  function handleSaveToHistory() {
+    if (!content || !chosenIdea || saveResult.status === 'saved') return
+    if (!store || typeof onSaveStore !== 'function') {
+      setSaveResult({
+        status: 'idle',
+        adId: '',
+        error: 'Could not save this ad right now. Please refresh and try again.',
+      })
+      return
+    }
+
+    try {
+      const result = addSavedAd(store, project.id, {
+        occasion: occasion.trim(),
+        idea: chosenIdea,
+        content,
+        language: profile.language,
+      })
+      const saved = onSaveStore(result.store)
+      if (!saved.ok) {
+        setSaveResult({ status: 'idle', adId: '', error: saved.message })
+        return
+      }
+      setSaveResult({ status: 'saved', adId: result.ad.id, error: '' })
+    } catch (error) {
+      if (error?.name === 'ProjectNotFoundError') {
+        setSaveResult({
+          status: 'idle',
+          adId: '',
+          error:
+            'This project no longer exists in this browser. Go back to your projects and try again.',
+        })
+        return
+      }
+      setSaveResult({
+        status: 'idle',
+        adId: '',
+        error: 'Could not save this ad right now. Please try again.',
+      })
+    }
+  }
+
   function handleBackToIdeas() {
     if (isLoadingContent || isVoiceoverLoading) return
     clearVoiceover()
+    clearSaveResult()
     setContent(null)
     setContentError('')
     setStage('ideas')
@@ -315,6 +374,7 @@ function NewAdPage({ project }) {
   function handleStartOver() {
     if (isLoadingIdeas || isLoadingContent || isVoiceoverLoading) return
     clearVoiceover()
+    clearSaveResult()
     setDifferentProject(false)
     setOccasion('')
     setOccasionError('')
@@ -614,6 +674,7 @@ function NewAdPage({ project }) {
             <h2 className="text-xs font-semibold tracking-[0.16em] text-stone-500 uppercase">
               Voiceover
             </h2>
+
             <p className="mt-2 text-base leading-relaxed text-stone-600">
               Create the spoken version in {getLanguageLabel(profile.language)}.
             </p>
@@ -664,6 +725,52 @@ function NewAdPage({ project }) {
                 </Notice>
               </div>
             ) : null}
+          </section>
+
+          <section className="mt-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
+            <h2 className="text-xs font-semibold tracking-[0.16em] text-stone-500 uppercase">
+              Save this ad
+            </h2>
+            <p className="mt-2 text-base leading-relaxed text-stone-600">
+              Save it to {profile.businessName}&apos;s history to reopen or
+              duplicate it later.
+            </p>
+
+            {saveResult.error ? (
+              <div className="mt-4">
+                <Notice tone="error">{saveResult.error}</Notice>
+              </div>
+            ) : null}
+
+            {saveResult.status === 'saved' ? (
+              <div className="mt-4 space-y-3">
+                <Notice tone="info">
+                  Saved to {profile.businessName}&apos;s history.
+                </Notice>
+                <div className="flex flex-wrap items-center gap-3">
+                  <AppLink
+                    to={`/projects/${encodeURIComponent(project.id)}/ads/${encodeURIComponent(saveResult.adId)}`}
+                    className={PRIMARY_BUTTON}
+                  >
+                    Open saved ad
+                  </AppLink>
+                  <AppLink
+                    to={`/projects/${encodeURIComponent(project.id)}`}
+                    className={SECONDARY_BUTTON}
+                  >
+                    Back to project
+                  </AppLink>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleSaveToHistory}
+                className={`mt-4 w-full sm:w-auto ${PRIMARY_BUTTON}`}
+              >
+                Save to history
+              </button>
+            )}
           </section>
 
           <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">

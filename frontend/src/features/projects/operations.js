@@ -1,10 +1,35 @@
-import { createProject, validateProfile } from './model.js'
+import {
+  createProject,
+  createSavedAd,
+  validateProfile,
+} from './model.js'
 
 function validationError(errors) {
   const error = new Error('Project profile is incomplete.')
   error.name = 'ProfileValidationError'
   error.errors = errors
   return error
+}
+
+function projectNotFoundError() {
+  const error = new Error('Project not found.')
+  error.name = 'ProjectNotFoundError'
+  return error
+}
+
+function adNotFoundError() {
+  const error = new Error('Saved ad not found.')
+  error.name = 'AdNotFoundError'
+  return error
+}
+
+function updateProjectInStore(store, projectId, update) {
+  return {
+    ...store,
+    projects: store.projects.map((project) =>
+      project.id === projectId ? update(project) : project,
+    ),
+  }
 }
 
 function toIsoTimestamp(value) {
@@ -67,5 +92,101 @@ export function updateProjectProfile(
         project.id === projectId ? updated : project,
       ),
     },
+  }
+}
+
+export function findSavedAd(project, adId) {
+  if (!adId || !Array.isArray(project?.ads)) return null
+  return project.ads.find((ad) => ad.id === adId) ?? null
+}
+
+export function listSavedAds(project) {
+  if (!Array.isArray(project?.ads)) return []
+  return [...project.ads].sort((a, b) => {
+    const aTime = Date.parse(a?.updatedAt) || 0
+    const bTime = Date.parse(b?.updatedAt) || 0
+    return bTime - aTime
+  })
+}
+
+export function addSavedAd(
+  store,
+  projectId,
+  adInput,
+  { id, now = new Date().toISOString() } = {},
+) {
+  const project = findProject(store, projectId)
+  if (!project) throw projectNotFoundError()
+
+  const ad = createSavedAd(adInput, { id, now })
+  const updated = {
+    ...project,
+    ads: [...(Array.isArray(project.ads) ? project.ads : []), ad],
+    updatedAt: ad.createdAt,
+  }
+
+  return {
+    ad,
+    project: updated,
+    store: updateProjectInStore(store, projectId, () => updated),
+  }
+}
+
+export function duplicateSavedAd(
+  store,
+  projectId,
+  adId,
+  { id, now = new Date().toISOString() } = {},
+) {
+  const project = findProject(store, projectId)
+  if (!project) throw projectNotFoundError()
+
+  const source = findSavedAd(project, adId)
+  if (!source) throw adNotFoundError()
+
+  const ad = createSavedAd(
+    {
+      occasion: source.occasion,
+      idea: source.idea,
+      content: source.content,
+      language: source.language,
+    },
+    { id, now },
+  )
+  const updated = {
+    ...project,
+    ads: [...project.ads, ad],
+    updatedAt: ad.createdAt,
+  }
+
+  return {
+    ad,
+    project: updated,
+    store: updateProjectInStore(store, projectId, () => updated),
+  }
+}
+
+export function deleteSavedAd(
+  store,
+  projectId,
+  adId,
+  { now = new Date().toISOString() } = {},
+) {
+  const project = findProject(store, projectId)
+  if (!project) throw projectNotFoundError()
+
+  const ad = findSavedAd(project, adId)
+  if (!ad) throw adNotFoundError()
+
+  const updated = {
+    ...project,
+    ads: project.ads.filter((item) => item.id !== adId),
+    updatedAt: toIsoTimestamp(now),
+  }
+
+  return {
+    ad,
+    project: updated,
+    store: updateProjectInStore(store, projectId, () => updated),
   }
 }
