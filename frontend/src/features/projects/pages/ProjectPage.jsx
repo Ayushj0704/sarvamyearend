@@ -48,12 +48,20 @@ function ProjectPage({ project }) {
             <p className="mt-2 text-sm text-stone-500">Updated {updated}</p>
           ) : null}
         </div>
-        <AppLink
-          to={`/projects/${encodeURIComponent(project.id)}/edit`}
-          className="inline-flex min-h-12 shrink-0 items-center justify-center rounded-full border border-stone-300 bg-white px-6 py-3 text-base font-semibold text-stone-800 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900 self-start"
-        >
-          Edit profile
-        </AppLink>
+        <div className="flex shrink-0 flex-wrap gap-3 self-start">
+          <AppLink
+            to={`/projects/${encodeURIComponent(project.id)}/ads/new`}
+            className="inline-flex min-h-12 items-center justify-center rounded-full bg-stone-900 px-6 py-3 text-base font-semibold text-stone-50 transition-colors hover:bg-stone-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
+          >
+            New ad
+          </AppLink>
+          <AppLink
+            to={`/projects/${encodeURIComponent(project.id)}/edit`}
+            className="inline-flex min-h-12 items-center justify-center rounded-full border border-stone-300 bg-white px-6 py-3 text-base font-semibold text-stone-800 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
+          >
+            Edit profile
+          </AppLink>
+        </div>
       </header>
 
       <div className="mt-8 grid gap-4">
@@ -98,7 +106,7 @@ function ProjectPage({ project }) {
           <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
             <p className="text-base leading-relaxed text-stone-600">
               {ads.length === 0
-                ? 'No ads yet. Saved ads and their history will appear here.'
+                ? 'No saved ads yet. Create a new ad to get ideas, copy and a voiceover.'
                 : `${ads.length} saved ${ads.length === 1 ? 'ad' : 'ads'}.`}
             </p>
           </div>

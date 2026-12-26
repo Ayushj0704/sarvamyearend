@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 import AppShell from '../components/AppShell.jsx'
 import Notice from '../components/Notice.jsx'
+import NewAdPage from '../features/ads/pages/NewAdPage.jsx'
 import ProjectFormPage from '../features/projects/pages/ProjectFormPage.jsx'
 import ProjectPage from '../features/projects/pages/ProjectPage.jsx'
 import ProjectsPage from '../features/projects/pages/ProjectsPage.jsx'
@@ -57,14 +58,17 @@ function AutoAdApp() {
       />
     )
   } else {
+    const newAdMatch = path.match(/^\/projects\/([^/]+)\/ads\/new$/)
     const editMatch = path.match(/^\/projects\/([^/]+)\/edit$/)
     const viewMatch = path.match(/^\/projects\/([^/]+)$/)
-    const match = editMatch || viewMatch
+    const match = newAdMatch || editMatch || viewMatch
     const project = match
       ? findProject(store, decodeRouteId(match[1]))
       : null
 
-    if (match && editMatch && project) {
+    if (match && newAdMatch && project) {
+      page = <NewAdPage key={`new-ad-${project.id}`} project={project} />
+    } else if (match && editMatch && project) {
       page = (
         <ProjectFormPage
           key={`edit-${project.id}`}

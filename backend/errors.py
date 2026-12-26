@@ -9,7 +9,11 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sarvamai.core.api_error import ApiError
 
-from .config import MAX_DESCRIPTION_CHARS, MAX_VOICEOVER_CHARS
+from .config import (
+    MAX_DESCRIPTION_CHARS,
+    MAX_OCCASION_CHARS,
+    MAX_VOICEOVER_CHARS,
+)
 
 logger = logging.getLogger("autoad")
 
@@ -20,7 +24,34 @@ async def validation_exception_handler(
     message = "Please check your input and try again."
     for error in exc.errors():
         location = error.get("loc", ())
+        location_names = [str(part) for part in location]
+        top_level = location_names[1] if len(location_names) > 1 else ""
         error_type = error.get("type", "")
+
+        if top_level == "profile":
+            message = (
+                "This project profile is incomplete. Update the project profile "
+                "and try again."
+            )
+            break
+        if top_level == "recent_ads":
+            message = (
+                "The recent ads context could not be used. Reload the project "
+                "and try again."
+            )
+            break
+        if top_level == "occasion":
+            if error_type == "string_too_long":
+                message = (
+                    f"Occasion is too long. Please keep it under "
+                    f"{MAX_OCCASION_CHARS:,} characters."
+                )
+            else:
+                message = "Describe the occasion first."
+            break
+        if top_level == "idea":
+            message = "Choose an idea before creating the ad."
+            break
         if "text" in location:
             if error_type == "string_too_long":
                 message = (
