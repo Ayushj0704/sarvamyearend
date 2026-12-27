@@ -16,6 +16,7 @@ import {
   listProjects,
   listSavedAds,
   updateProjectProfile,
+  updateSavedAdContent,
 } from '../src/features/projects/operations.js'
 import {
   loadStore,
@@ -303,6 +304,78 @@ test('duplicateSavedAd creates a new ad copy and keeps the original', () => {
     () => duplicateSavedAd(before, 'prj_first', 'missing'),
     (error) => error.name === 'AdNotFoundError',
   )
+})
+
+test('updateSavedAdContent edits one ad and preserves its identity and other data', () => {
+  const store = makeProjectStoreWithTwoProjects()
+  const saved = addSavedAd(store, 'prj_first', AD_INPUT, {
+    id: 'ad_holi',
+    now: '2026-03-05T10:00:00.000Z',
+  })
+  const otherAd = addSavedAd(saved.store, 'prj_first', {
+    ...AD_INPUT,
+    occasion: 'Diwali',
+  }, {
+    id: 'ad_diwali',
+    now: '2026-03-05T11:00:00.000Z',
+  })
+  const before = otherAd.store
+  const previousUpdatedAt = before.projects[1].updatedAt
+
+  const result = updateSavedAdContent(
+    before,
+    'prj_first',
+    'ad_holi',
+    {
+      instagramCaption: '  A shorter Holi caption.  ',
+      whatsappMessage: 'New WhatsApp message.',
+      videoScript: '1. New scene.',
+      voiceoverScript: 'New voiceover.',
+    },
+    { now: '2026-03-07T09:00:00.000Z' },
+  )
+
+  assert.equal(before.projects[0].ads[0].content.instagramCaption, AD_INPUT.content.instagramCaption)
+  assert.equal(result.ad.id, 'ad_holi')
+  assert.equal(result.ad.createdAt, '2026-03-05T10:00:00.000Z')
+  assert.equal(result.ad.updatedAt, '2026-03-07T09:00:00.000Z')
+  assert.equal(result.ad.occasion, AD_INPUT.occasion)
+  assert.deepEqual(result.ad.idea, AD_INPUT.idea)
+  assert.equal(result.ad.language, AD_INPUT.language)
+  assert.deepEqual(result.ad.content, {
+    instagramCaption: 'A shorter Holi caption.',
+    whatsappMessage: 'New WhatsApp message.',
+    videoScript: '1. New scene.',
+    voiceoverScript: 'New voiceover.',
+  })
+  assert.equal(result.project.updatedAt, '2026-03-07T09:00:00.000Z')
+  assert.deepEqual(
+    result.project.ads.map((ad) => ad.id),
+    ['ad_holi', 'ad_diwali'],
+  )
+  assert.equal(result.project.ads[1].content.instagramCaption, AD_INPUT.content.instagramCaption)
+  assert.equal(result.store.projects[0], result.project)
+  assert.equal(result.store.projects[1].updatedAt, previousUpdatedAt)
+
+  assert.throws(
+    () => updateSavedAdContent(before, 'missing', 'ad_holi', AD_INPUT.content),
+    (error) => error.name === 'ProjectNotFoundError',
+  )
+  assert.throws(
+    () => updateSavedAdContent(before, 'prj_first', 'missing', AD_INPUT.content),
+    (error) => error.name === 'AdNotFoundError',
+  )
+  assert.throws(
+    () =>
+      updateSavedAdContent(before, 'prj_first', 'ad_holi', {
+        instagramCaption: '   ',
+        whatsappMessage: '',
+        videoScript: '',
+        voiceoverScript: '',
+      }),
+    /at least one piece of content/,
+  )
+  assert.equal(before.projects[0].ads[0].content.instagramCaption, AD_INPUT.content.instagramCaption)
 })
 
 test('deleteSavedAd removes only the chosen ad and reports missing records', () => {

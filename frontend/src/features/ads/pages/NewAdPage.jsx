@@ -23,32 +23,33 @@ const STEPS = [
 ]
 
 const PRIMARY_BUTTON =
-  'inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-stone-900 px-6 py-3 text-base font-semibold text-stone-50 transition-colors hover:bg-stone-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900 disabled:cursor-not-allowed disabled:opacity-60'
+  'ui-primary inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 py-3 text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-60'
 
 const SECONDARY_BUTTON =
-  'inline-flex min-h-12 items-center justify-center rounded-full border border-stone-300 bg-white px-5 py-3 text-sm font-semibold text-stone-800 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900 disabled:cursor-not-allowed disabled:opacity-50'
+  'ui-secondary inline-flex min-h-12 items-center justify-center rounded-full border border-ink/15 bg-white px-5 py-3 text-sm font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50'
 
 function StepIndicator({ stage }) {
+  const currentIndex = STEPS.findIndex((step) => step.id === stage)
   return (
-    <ol
-      aria-label="Ad steps"
-      className="mt-4 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-semibold tracking-wide uppercase"
-    >
+    <ol aria-label="Ad steps" className="ui-stepper">
       {STEPS.map((step, index) => {
         const active = step.id === stage
+        const done = index < currentIndex
         return (
-          <li key={step.id} className="flex items-center gap-2">
-            {index > 0 ? (
-              <span aria-hidden="true" className="text-stone-300">
-                /
-              </span>
-            ) : null}
+          <li key={step.id} className="flex min-w-0 items-center flex-1 last:flex-none">
             <span
               aria-current={active ? 'step' : undefined}
-              className={active ? 'text-stone-900' : 'text-stone-500'}
+              className={`ui-step ${active ? 'is-active' : ''} ${done ? 'is-done' : ''}`}
             >
-              {index + 1}. {step.label}
+              <span className="ui-step-node">{done ? '✓' : index + 1}</span>
+              <span className="truncate">{step.label}</span>
             </span>
+            {index < STEPS.length - 1 ? (
+              <span
+                aria-hidden="true"
+                className={`ui-step-line ${done ? 'is-done' : ''}`}
+              />
+            ) : null}
           </li>
         )
       })}
@@ -58,11 +59,9 @@ function StepIndicator({ stage }) {
 
 function ResultCard({ title, text }) {
   return (
-    <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
-      <h2 className="text-xs font-semibold tracking-[0.16em] text-stone-500 uppercase">
-        {title}
-      </h2>
-      <p className="mt-3 text-base leading-relaxed break-words whitespace-pre-wrap text-stone-800">
+    <section className="ui-card ui-piece-card rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6">
+      <h2 className="ui-kicker">{title}</h2>
+      <p className="mt-3 text-base leading-relaxed break-words whitespace-pre-wrap text-ink">
         {text}
       </p>
     </section>
@@ -80,6 +79,7 @@ function NewAdPage({ project, store, onSaveStore }) {
   const [ideas, setIdeas] = useState([])
   const [ideasError, setIdeasError] = useState('')
   const [isLoadingIdeas, setIsLoadingIdeas] = useState(false)
+  const [useIdeaNotes, setUseIdeaNotes] = useState(false)
   const [selectedIndex, setSelectedIndex] = useState(null)
 
   const [content, setContent] = useState(null)
@@ -195,6 +195,7 @@ function NewAdPage({ project, store, onSaveStore }) {
       const result = await requestIdeas({
         project,
         occasion: cleanedOccasion,
+        useIdeaNotes,
         signal: controller.signal,
       })
       if (!isMountedRef.current || controller.signal.aborted) return
@@ -404,20 +405,20 @@ function NewAdPage({ project, store, onSaveStore }) {
     <div className="max-w-2xl">
       <AppLink
         to={`/projects/${encodeURIComponent(project.id)}`}
-        className="inline-flex items-center gap-1.5 rounded-lg text-sm font-medium text-stone-600 transition-colors hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-stone-900"
+        className="ui-quiet-link inline-flex items-center gap-1.5 rounded-lg text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
       >
         <span aria-hidden="true">&larr;</span>
         Back to project
       </AppLink>
 
       <header className="mt-4">
-        <p className="text-xs font-semibold tracking-[0.2em] text-stone-500 uppercase">
+        <p className="ui-kicker">
           New ad · {profile.businessName}
         </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-balance text-stone-900 sm:text-4xl">
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-balance text-ink sm:text-4xl">
           {heading}
         </h1>
-        <p className="mt-2 max-w-xl text-base leading-relaxed text-pretty text-stone-600">
+        <p className="mt-2 max-w-xl text-base leading-relaxed text-pretty text-ink-soft">
           {intro}
         </p>
         <StepIndicator stage={stage} />
@@ -426,16 +427,16 @@ function NewAdPage({ project, store, onSaveStore }) {
       {stage === 'occasion' ? (
         differentProject ? (
           <section
-            className="mt-6 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6"
+            className="ui-card ui-revision-panel mt-6 rounded-2xl border p-5 sm:p-6"
             aria-live="polite"
           >
-            <p className="text-xs font-semibold tracking-[0.16em] text-stone-500 uppercase">
+            <p className="ui-kicker">
               Different project
             </p>
-            <h2 className="mt-2 text-xl font-semibold tracking-tight text-stone-900 sm:text-2xl">
+            <h2 className="mt-2 text-xl font-semibold tracking-tight text-ink sm:text-2xl">
               It seems you are talking about a different project
             </h2>
-            <p className="mt-3 max-w-xl text-base leading-relaxed text-stone-600">
+            <p className="mt-3 max-w-xl text-base leading-relaxed text-ink-soft">
               This occasion looks like it belongs to a different business or
               product than {profile.businessName}. Create a new project for it
               and answer its product questions there, so each project keeps its
@@ -458,16 +459,16 @@ function NewAdPage({ project, store, onSaveStore }) {
             </div>
           </section>
         ) : (
-        <section className="mt-6 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
+        <section className="ui-card ui-card-accent mt-6 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6">
           <form noValidate onSubmit={handleIdeasSubmit} aria-busy={isLoadingIdeas}>
             <div className="flex items-baseline justify-between gap-4">
               <label
                 htmlFor="ad-occasion"
-                className="text-sm font-semibold text-stone-900"
+                className="text-sm font-semibold text-ink"
               >
                 Occasion
               </label>
-              <span className="text-xs text-stone-500">
+              <span className="ui-tag">
                 {occasion.length}/{AD_LIMITS.occasion}
               </span>
             </div>
@@ -483,10 +484,10 @@ function NewAdPage({ project, store, onSaveStore }) {
               placeholder="e.g. New Year gifting for my candle shop"
               aria-invalid={occasionError ? 'true' : undefined}
               aria-describedby={occasionError ? 'ad-occasion-error' : undefined}
-              className={`mt-2 w-full resize-y rounded-xl border bg-white px-3.5 py-3 text-base text-stone-900 placeholder:text-stone-400 shadow-sm transition-colors focus:outline-none focus:ring-2 disabled:bg-stone-50 ${
+              className={`ui-input mt-2 w-full resize-y rounded-xl border bg-white px-3.5 py-3 text-base text-ink placeholder:text-ink-soft/60 shadow-sm transition-colors focus:outline-none focus:ring-2 disabled:bg-paper-light ${
                 occasionError
                   ? 'border-red-400 focus:border-red-700 focus:ring-red-600/15'
-                  : 'border-stone-300 focus:border-stone-900 focus:ring-stone-900/15'
+                  : 'border-ink/15 focus:border-cobalt focus:ring-cobalt/15'
               }`}
             />
             {occasionError ? (
@@ -498,7 +499,7 @@ function NewAdPage({ project, store, onSaveStore }) {
               </p>
             ) : null}
 
-            <div className="mt-3">
+            <div className="ui-mic-panel">
               <VoiceInput
                 onTranscript={handleTranscript}
                 onBusyChange={setIsVoiceBusy}
@@ -507,6 +508,23 @@ function NewAdPage({ project, store, onSaveStore }) {
                 disabled={isLoadingIdeas}
               />
             </div>
+
+            <label className="ui-template mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-ink/12 bg-paper-light/70 p-3 text-sm text-ink-soft">
+              <input
+                type="checkbox"
+                checked={useIdeaNotes}
+                onChange={(event) => setUseIdeaNotes(event.target.checked)}
+                disabled={isLoadingIdeas}
+                className="mt-0.5 h-4 w-4 shrink-0 accent-ink"
+              />
+              <span>
+                Use idea notes
+                <span className="mt-0.5 block text-xs leading-relaxed text-ink-soft/80">
+                  Optional. Adds a few relevant prompts from AutoAd&apos;s
+                  built-in idea playbook. Nothing from other projects is used.
+                </span>
+              </span>
+            </label>
 
             {ideasError ? (
               <div className="mt-4">
@@ -537,13 +555,11 @@ function NewAdPage({ project, store, onSaveStore }) {
 
       {stage === 'ideas' ? (
         <div>
-          <section className="mt-5 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
+          <section className="ui-card ui-card-accent mt-5 rounded-2xl border border-ink/12 bg-white p-4 shadow-sm sm:p-5">
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
-                <p className="text-xs font-semibold tracking-[0.16em] text-stone-500 uppercase">
-                  Occasion
-                </p>
-                <p className="mt-1 text-base font-medium break-words whitespace-pre-wrap text-stone-900">
+                <p className="ui-kicker">Occasion</p>
+                <p className="mt-1 text-base font-medium break-words whitespace-pre-wrap text-ink">
                   {occasion}
                 </p>
               </div>
@@ -551,7 +567,7 @@ function NewAdPage({ project, store, onSaveStore }) {
                 type="button"
                 onClick={handleChangeOccasion}
                 disabled={isLoadingContent}
-                className="shrink-0 rounded-lg text-sm font-semibold text-stone-700 underline underline-offset-4 transition-colors hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-stone-900 disabled:cursor-not-allowed disabled:opacity-50"
+                className="ui-quiet-link shrink-0 rounded-lg text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Edit
               </button>
@@ -565,7 +581,7 @@ function NewAdPage({ project, store, onSaveStore }) {
             aria-busy={isLoadingContent}
           >
             <fieldset disabled={isLoadingContent}>
-              <legend className="text-sm font-semibold text-stone-900">
+              <legend className="text-sm font-semibold text-ink">
                 Choose one idea
               </legend>
               <div className="mt-3 grid gap-3">
@@ -574,10 +590,8 @@ function NewAdPage({ project, store, onSaveStore }) {
                   return (
                     <label
                       key={`${index}-${idea.title}`}
-                      className={`flex cursor-pointer items-start gap-3 rounded-2xl border p-4 transition-[border-color,box-shadow] ${
-                        checked
-                          ? 'border-stone-900 bg-white ring-1 ring-stone-900'
-                          : 'border-stone-200 bg-white hover:border-stone-400'
+                      className={`ui-idea-card flex cursor-pointer items-start gap-3 rounded-2xl border p-4 ${
+                        checked ? 'is-selected' : ''
                       }`}
                     >
                       <input
@@ -589,13 +603,16 @@ function NewAdPage({ project, store, onSaveStore }) {
                           setSelectedIndex(index)
                           if (contentError) setContentError('')
                         }}
-                        className="mt-1 h-4 w-4 shrink-0 accent-stone-900 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
+                        className="mt-1 h-4 w-4 shrink-0 accent-cobalt focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
                       />
+                      <span className="ui-idea-number" aria-hidden="true">
+                        {String(index + 1).padStart(2, '0')}
+                      </span>
                       <span className="min-w-0">
-                        <span className="block text-base leading-snug font-semibold break-words text-stone-900">
+                        <span className="block text-base leading-snug font-semibold break-words text-ink">
                           {idea.title}
                         </span>
-                        <span className="mt-1 block text-sm leading-relaxed break-words text-stone-600">
+                        <span className="mt-1 block text-sm leading-relaxed break-words text-ink-soft">
                           {idea.reason}
                         </span>
                       </span>
@@ -641,20 +658,20 @@ function NewAdPage({ project, store, onSaveStore }) {
 
       {stage === 'content' && content ? (
         <div>
-          <section className="mt-5 grid gap-4 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:grid-cols-2 sm:p-5">
+          <section className="ui-card ui-card-accent mt-5 grid gap-4 rounded-2xl border border-ink/12 bg-white p-4 shadow-sm sm:grid-cols-2 sm:p-5">
             <div className="min-w-0">
-              <p className="text-xs font-semibold tracking-[0.16em] text-stone-500 uppercase">
+              <p className="ui-kicker">
                 Occasion
               </p>
-              <p className="mt-1 text-base font-medium break-words whitespace-pre-wrap text-stone-900">
+              <p className="mt-1 text-base font-medium break-words whitespace-pre-wrap text-ink">
                 {occasion}
               </p>
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-semibold tracking-[0.16em] text-stone-500 uppercase">
+              <p className="ui-kicker">
                 Chosen idea
               </p>
-              <p className="mt-1 text-base font-medium break-words text-stone-900">
+              <p className="mt-1 text-base font-medium break-words text-ink">
                 {chosenIdea?.title}
               </p>
             </div>
@@ -670,12 +687,9 @@ function NewAdPage({ project, store, onSaveStore }) {
             />
           </div>
 
-          <section className="mt-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
-            <h2 className="text-xs font-semibold tracking-[0.16em] text-stone-500 uppercase">
-              Voiceover
-            </h2>
-
-            <p className="mt-2 text-base leading-relaxed text-stone-600">
+          <section className="ui-card ui-card-accent mt-4 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6">
+            <h2 className="ui-kicker">Voiceover</h2>
+            <p className="mt-2 text-base leading-relaxed text-ink-soft">
               Create the spoken version in {getLanguageLabel(profile.language)}.
             </p>
 
@@ -727,13 +741,12 @@ function NewAdPage({ project, store, onSaveStore }) {
             ) : null}
           </section>
 
-          <section className="mt-4 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
-            <h2 className="text-xs font-semibold tracking-[0.16em] text-stone-500 uppercase">
-              Save this ad
-            </h2>
-            <p className="mt-2 text-base leading-relaxed text-stone-600">
+          <section className="ui-card ui-card-accent mt-4 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6">
+            <h2 className="ui-kicker">Save this ad</h2>
+            <p className="mt-2 text-base leading-relaxed text-ink-soft">
               Save it to {profile.businessName}&apos;s history to reopen or
-              duplicate it later.
+              duplicate it later. Then open the saved ad to add a product photo
+              for an image ad and video ad.
             </p>
 
             {saveResult.error ? (
@@ -778,7 +791,7 @@ function NewAdPage({ project, store, onSaveStore }) {
               type="button"
               onClick={handleBackToIdeas}
               disabled={isLoadingContent || isVoiceoverLoading}
-              className="rounded-lg text-sm font-semibold text-stone-700 underline underline-offset-4 transition-colors hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-stone-900 disabled:cursor-not-allowed disabled:opacity-50"
+              className="ui-quiet-link rounded-lg text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50"
             >
               Back to ideas
             </button>
@@ -786,7 +799,7 @@ function NewAdPage({ project, store, onSaveStore }) {
               type="button"
               onClick={handleStartOver}
               disabled={isLoadingIdeas || isLoadingContent || isVoiceoverLoading}
-              className="rounded-lg text-sm font-semibold text-stone-700 underline underline-offset-4 transition-colors hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-stone-900 disabled:cursor-not-allowed disabled:opacity-50"
+              className="ui-quiet-link rounded-lg text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50"
             >
               Start another ad
             </button>

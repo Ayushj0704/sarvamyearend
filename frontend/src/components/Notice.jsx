@@ -8,7 +8,7 @@ function Notice({ tone = 'info', children, onDismiss }) {
   return (
     <div
       role={tone === 'error' ? 'alert' : 'status'}
-      className={`flex items-start gap-3 rounded-xl border px-4 py-3 text-sm leading-relaxed ${TONES[tone]}`}
+      className={`ui-notice flex items-start gap-3 rounded-xl border px-4 py-3 text-sm leading-relaxed ${TONES[tone]}`}
     >
       <div className="min-w-0 flex-1">{children}</div>
       {onDismiss ? (

@@ -1,0 +1,207 @@
+[
+  {
+    "id": "diwali-gifting",
+    "tags": ["diwali", "deepavali", "दिवाली", "दीपावली", "festival", "gifting", "lights"],
+    "note": "Build the post around the ritual of giving: show the product being wrapped, then a lit, festive table. Keep prices, offers and product claims out unless the owner stated them."
+  },
+  {
+    "id": "new-year-fresh-start",
+    "tags": ["new year", "newyear", "january", "नया साल", "नववर्ष", "celebration", "gifting"],
+    "note": "Use the feeling of a fresh start: a short before-and-after styling shot that moves from an ordinary moment to a celebratory table or wrapped gift."
+  },
+  {
+    "id": "holi-colour",
+    "tags": ["holi", "होली", "festival", "colour", "color", "spring"],
+    "note": "Play with colour blocking in the visual: one product detail in focus, bright background, and a cheerful greeting that invites people to celebrate together."
+  },
+  {
+    "id": "raksha-bandhan-gift",
+    "tags": ["raksha", "bandhan", "रक्षाबंधन", "festival", "gifting", "siblings"],
+    "note": "Centre the bond between siblings: show a simple gift-wrapping moment and a hand-written note. Keep the copy warm and personal rather than salesy."
+  },
+  {
+    "id": "bhai-dooj-gifting",
+    "tags": ["bhai", "dooj", "भाई दूज", "festival", "family", "gifting"],
+    "note": "Show a small family ritual around the product, such as setting it on a tray or handing it over. Use a soft, intimate tone."
+  },
+  {
+    "id": "eid-greetings",
+    "tags": ["eid", "ईद", "festival", "gifting", "family"],
+    "note": "Open with a warm Eid greeting, then show the product in a calm home setting. Avoid claims about ingredients or offers unless the owner shared them."
+  },
+  {
+    "id": "christmas-gifting",
+    "tags": ["christmas", "क्रिसमस", "festival", "gifting", "december"],
+    "note": "Use a cosy festive vignette: warm light, a simple table arrangement and one clear product detail. Keep the message focused on sharing the moment."
+  },
+  {
+    "id": "navratri-colour",
+    "tags": ["navratri", "navaratri", "नवरात्रि", "festival", "nine days", "colours"],
+    "note": "Try a nine-day colour series: one product photo styled against a different festive colour each day, with a short daily greeting."
+  },
+  {
+    "id": "durga-puja",
+    "tags": ["durga", "puja", "दुर्गा", "दुर्गा पूजा", "festival", "bengal"],
+    "note": "Frame the post as part of the neighbourhood celebration: show how the product fits into a festive home or a simple pandal outing."
+  },
+  {
+    "id": "ganesh-chaturthi",
+    "tags": ["ganesh", "chaturthi", "गणेश", "गणेश चतुर्थी", "festival"],
+    "note": "Show a tidy festive corner with the product and a simple greeting. Keep the focus on the occasion and the saved business details."
+  },
+  {
+    "id": "pongal-harvest",
+    "tags": ["pongal", "पोंगल", "harvest", "festival", "sankranti", "makar"],
+    "note": "Use a harvest-morning mood: natural light, a simple tabletop scene and a short greeting that thanks the people who make the business possible."
+  },
+  {
+    "id": "onam",
+    "tags": ["onam", "ओणम", "festival", "kerala", "harvest"],
+    "note": "Create a calm Onam vignette with a clean backdrop and a simple flower or banana-leaf motif. Pair it with a short festive greeting."
+  },
+  {
+    "id": "ugadi",
+    "tags": ["ugadi", "उगादी", "festival", "new year", "telugu", "kannada"],
+    "note": "Mark the new year with a fresh-start angle: show the product in a tidy home setting and keep the caption short and optimistic."
+  },
+  {
+    "id": "baisakhi",
+    "tags": ["baisakhi", "वैसाखी", "festival", "harvest", "punjab"],
+    "note": "Use bright, grounded harvest colours and a cheerful greeting. Show the product being used or gifted in a simple everyday scene."
+  },
+  {
+    "id": "bihu",
+    "tags": ["bihu", "बिहू", "festival", "assam", "harvest"],
+    "note": "Share a warm Bihu greeting with a clean product detail and a small glimpse of festive home preparation."
+  },
+  {
+    "id": "wedding-season",
+    "tags": ["wedding", "shaadi", "शादी", "शादी का", "season", "gifting", "trousseau"],
+    "note": "Show the product as part of a wedding preparation ritual: neat packaging, a tray or a small gifting moment. Invite questions without inventing delivery or bulk-order promises."
+  },
+  {
+    "id": "birthday-gift",
+    "tags": ["birthday", "जन्मदिन", "gifting", "celebration", "party"],
+    "note": "Use a small birthday ritual such as unwrapping, blowing out a candle or arranging a gift table. Keep the copy friendly and simple."
+  },
+  {
+    "id": "anniversary",
+    "tags": ["anniversary", "सालगिरह", "gifting", "couple", "celebration"],
+    "note": "Show a quiet anniversary moment: two cups, a shared table or a thoughtful note. Keep it understated and warm."
+  },
+  {
+    "id": "housewarming",
+    "tags": ["housewarming", "griha", "गृह प्रवेश", "new home", "gifting"],
+    "note": "Show the product as a small part of settling into a new home, such as a shelf or entryway detail. Keep the tone welcoming."
+  },
+  {
+    "id": "monsoon-mood",
+    "tags": ["monsoon", "rain", "बारिश", "मानसून", "season", "weather"],
+    "note": "Try a rainy-day cosy mood: soft window light, a warm drink or blanket nearby, and the product clearly visible."
+  },
+  {
+    "id": "summer-season",
+    "tags": ["summer", "गर्मी", "season", "sunny", "hot"],
+    "note": "Use bright, airy styling and show the product in a fresh everyday scene that suits the saved products."
+  },
+  {
+    "id": "winter-season",
+    "tags": ["winter", "सर्दी", "season", "cozy", "cold"],
+    "note": "Lean into a warm, layered scene with soft light and a clear product close-up."
+  },
+  {
+    "id": "candle-business",
+    "tags": ["candle", "candles", "मोमबत्ती", "मोमबत्तियाँ", "home fragrance", "gifting"],
+    "note": "Show the product in use: a candle being lit, the glow on a table, or a gift set arranged neatly. Do not add scent or ingredient claims the owner did not state."
+  },
+  {
+    "id": "bakery-business",
+    "tags": ["bakery", "cake", "cakes", "baker", "बेकरी", "केक", "food"],
+    "note": "Open with a close-up of the texture or finishing touch, then show the box being packed. Use only ingredients and flavours listed in the saved profile."
+  },
+  {
+    "id": "boutique-business",
+    "tags": ["boutique", "clothing", "clothes", "fashion", "साड़ी", "dress", "kurta"],
+    "note": "Show how the piece drapes or moves in natural light, then a styling detail. Keep fabric and sizing claims out unless the profile states them."
+  },
+  {
+    "id": "salon-business",
+    "tags": ["salon", "parlour", "beauty", "hair", "makeup", "सैलून"],
+    "note": "Use a calm before-and-after framing or a quick look at the clean setup. Do not imply results or timings the owner has not stated."
+  },
+  {
+    "id": "jewellery-business",
+    "tags": ["jewellery", "jewelry", "jhumka", "गहने", "ज्वेलरी", "accessories"],
+    "note": "Use one hero close-up with simple light and a small styling context. Leave out purity, certification or investment claims unless saved in the profile."
+  },
+  {
+    "id": "home-decor",
+    "tags": ["decor", "home", "interior", "सजावट", "घर", "vase", "cushion"],
+    "note": "Show the product in one specific corner of a home, then a detail shot. Keep the caption about the look and the saved product details."
+  },
+  {
+    "id": "gift-sets",
+    "tags": ["gift", "gifts", "gifting", "set", "hamper", "उपहार", "गिफ्ट"],
+    "note": "Walk through the gift set piece by piece, then show it wrapped or arranged in a hamper. Use only items and prices the profile lists."
+  },
+  {
+    "id": "behind-the-scenes",
+    "tags": ["behind", "process", "making", "handmade", "studio", "workshop", "procedure"],
+    "note": "Show three quick steps of how the product is made or prepared, ending with the finished piece. Keep it honest and unpolished."
+  },
+  {
+    "id": "packing-orders",
+    "tags": ["packing", "orders", "dispatch", "packaging", "boxes", "आर्डर"],
+    "note": "Show a satisfying packing sequence: materials laid out, product placed, box closed. Do not mention delivery times or shipping promises that are not saved."
+  },
+  {
+    "id": "faq-answer",
+    "tags": ["faq", "question", "questions", "how", "what", "सवाल", "ask"],
+    "note": "Answer one common question the owner can truthfully answer from their saved details, using a simple text card plus product visual."
+  },
+  {
+    "id": "founder-story",
+    "tags": ["story", "founder", "about", "behind", "small business", "local", "मेरा स्टोर"],
+    "note": "Share a short, grounded note about why the business started and what it makes, paired with a portrait of the product or work table."
+  },
+  {
+    "id": "product-detail",
+    "tags": ["close", "detail", "texture", "macro", "product", "quality", "खासियत"],
+    "note": "Use a single close-up that highlights one visible detail of the product, with a short caption describing only what the camera shows."
+  },
+  {
+    "id": "customer-question",
+    "tags": ["customer", "review", "feedback", "testimonial", "ग्राहक", "question"],
+    "note": "Use a simple prompt inviting people to ask questions about the saved products. Do not invent reviews, ratings or customer stories."
+  },
+  {
+    "id": "whatsapp-catalogue",
+    "tags": ["whatsapp", "catalogue", "catalog", "message", "व्हाट्सएप", "chat"],
+    "note": "Turn the saved product list into a clear two-line WhatsApp update with one product visual. Keep the call to action light and truthful."
+  },
+  {
+    "id": "regular-weekday",
+    "tags": ["regular", "everyday", "weekday", "routine", "daily", "evergreen", "post", "living"],
+    "note": "Find one small everyday moment where the product fits, such as a morning routine or a work table. Keep the angle practical and specific."
+  },
+  {
+    "id": "festival-packing",
+    "tags": ["festival", "gifting", "packing", "wrap", "tying", "ribbon", "evergreen"],
+    "note": "Show a festive packing loop: tissue, product, ribbon and a final table shot. Use it as a calm, satisfying behind-the-scenes post."
+  },
+  {
+    "id": "small-win",
+    "tags": ["milestone", "thank", "gratitude", "evergreen", "community", "local"],
+    "note": "Share a simple thank-you to people who support the business, paired with a fresh product photo. Do not invent numbers, awards or achievements."
+  },
+  {
+    "id": "styling-three-ways",
+    "tags": ["styling", "ideas", "three", "ways", "evergreen", "use", "home"],
+    "note": "Show three simple ways to style or use the product in everyday life, each as its own quick visual frame."
+  },
+  {
+    "id": "before-after",
+    "tags": ["before", "after", "change", "setup", "evergreen", "makeover"],
+    "note": "Use a clean before-and-after framing to show a setup change or styling difference, without implying results the owner has not stated."
+  }
+]

@@ -10,9 +10,9 @@ import {
 } from './model.js'
 
 const INPUT_BASE =
-  'w-full rounded-xl border bg-white px-3.5 py-3 text-base text-stone-900 placeholder:text-stone-400 shadow-sm transition-colors focus:outline-none focus:ring-2'
+  'ui-input w-full rounded-xl border bg-white px-3.5 py-3 text-base text-ink placeholder:text-ink-soft/60 shadow-sm transition-colors focus:outline-none focus:ring-2'
 const INPUT_NORMAL =
-  'border-stone-300 focus:border-stone-900 focus:ring-stone-900/15'
+  'border-ink/15 focus:border-ink focus:ring-ink/15'
 const INPUT_INVALID =
   'border-red-400 focus:border-red-700 focus:ring-red-600/15'
 
@@ -86,14 +86,16 @@ function ProjectForm({
         </Notice>
       ) : null}
 
+      <p className="ui-kicker">Business basics</p>
+
       <div>
         <label
           htmlFor={fieldId('businessName')}
-          className="block text-sm font-semibold text-stone-900"
+          className="block text-sm font-semibold text-ink"
         >
           Business name
         </label>
-        <p id={helpId('businessName')} className="mt-1 text-sm text-stone-600">
+        <p id={helpId('businessName')} className="mt-1 text-sm text-ink-soft">
           The name your customers know you by.
         </p>
         <input
@@ -118,11 +120,11 @@ function ProjectForm({
       <div>
         <label
           htmlFor={fieldId('products')}
-          className="block text-sm font-semibold text-stone-900"
+          className="block text-sm font-semibold text-ink"
         >
           Products or services
         </label>
-        <p id={helpId('products')} className="mt-1 text-sm text-stone-600">
+        <p id={helpId('products')} className="mt-1 text-sm text-ink-soft">
           List your main products or services. One per line or separated by
           commas.
         </p>
@@ -145,11 +147,11 @@ function ProjectForm({
       <div>
         <label
           htmlFor={fieldId('prices')}
-          className="block text-sm font-semibold text-stone-900"
+          className="block text-sm font-semibold text-ink"
         >
-          Prices <span className="font-normal text-stone-500">(optional)</span>
+          Prices <span className="font-normal text-ink-soft/80">(optional)</span>
         </label>
-        <p id={helpId('prices')} className="mt-1 text-sm text-stone-600">
+        <p id={helpId('prices')} className="mt-1 text-sm text-ink-soft">
           Add prices only if you want them mentioned. AutoAd never invents
           prices or discounts.
         </p>
@@ -168,15 +170,19 @@ function ProjectForm({
         <FieldError id={errorId('prices')}>{errors.prices}</FieldError>
       </div>
 
+      <div className="border-t border-ink/10 pt-6">
+        <p className="ui-kicker">Ad defaults</p>
+      </div>
+
       <div className="grid gap-7 sm:grid-cols-2">
         <div>
           <label
             htmlFor={fieldId('tone')}
-            className="block text-sm font-semibold text-stone-900"
+            className="block text-sm font-semibold text-ink"
           >
             Tone
           </label>
-          <p id={helpId('tone')} className="mt-1 text-sm text-stone-600">
+          <p id={helpId('tone')} className="mt-1 text-sm text-ink-soft">
             How your ads should sound.
           </p>
           <select
@@ -200,11 +206,11 @@ function ProjectForm({
         <div>
           <label
             htmlFor={fieldId('language')}
-            className="block text-sm font-semibold text-stone-900"
+            className="block text-sm font-semibold text-ink"
           >
             Ad language
           </label>
-          <p id={helpId('language')} className="mt-1 text-sm text-stone-600">
+          <p id={helpId('language')} className="mt-1 text-sm text-ink-soft">
             Used for ideas, captions, scripts and voiceover.
           </p>
           <select
@@ -226,16 +232,16 @@ function ProjectForm({
         </div>
       </div>
 
-      <div className="flex flex-col-reverse gap-3 border-t border-stone-200 pt-6 sm:flex-row sm:justify-end">
+      <div className="flex flex-col-reverse gap-3 border-t border-ink/12 pt-6 sm:flex-row sm:justify-end">
         <AppLink
           to={cancelTo}
-          className="inline-flex min-h-12 items-center justify-center rounded-full border border-stone-300 bg-white px-6 py-3 text-base font-semibold text-stone-800 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
+          className="ui-secondary inline-flex min-h-12 items-center justify-center rounded-full border border-ink/15 bg-white px-6 py-3 text-base font-semibold text-ink transition-colors hover:bg-paper-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
         >
           {cancelLabel}
         </AppLink>
         <button
           type="submit"
-          className="inline-flex min-h-12 cursor-pointer items-center justify-center rounded-full bg-stone-900 px-7 py-3 text-base font-semibold text-stone-50 transition-colors hover:bg-stone-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
+          className="ui-primary inline-flex min-h-12 cursor-pointer items-center justify-center rounded-full px-7 py-3 text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
         >
           {submitLabel}
         </button>

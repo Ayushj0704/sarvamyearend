@@ -3,6 +3,7 @@ import AppShell from '../components/AppShell.jsx'
 import Notice from '../components/Notice.jsx'
 import NewAdPage from '../features/ads/pages/NewAdPage.jsx'
 import SavedAdPage from '../features/ads/pages/SavedAdPage.jsx'
+import LandingPage from '../features/landing/LandingPage.jsx'
 import ProjectFormPage from '../features/projects/pages/ProjectFormPage.jsx'
 import ProjectPage from '../features/projects/pages/ProjectPage.jsx'
 import ProjectsPage from '../features/projects/pages/ProjectsPage.jsx'
@@ -46,7 +47,11 @@ function AutoAdApp() {
   }, [])
 
   let page
+  let variant = 'app'
   if (path === '/') {
+    page = <LandingPage />
+    variant = 'landing'
+  } else if (path === '/projects') {
     page = <ProjectsPage projects={listProjects(store)} />
   } else if (path === '/projects/new') {
     page = (
@@ -90,6 +95,8 @@ function AutoAdApp() {
           key={`saved-ad-${project.id}-${savedAd.id}`}
           project={project}
           ad={savedAd}
+          store={store}
+          onSaveStore={saveStoreChange}
         />
       ) : (
         <NotFoundPage
@@ -134,6 +141,7 @@ function AutoAdApp() {
 
   return (
     <AppShell
+      variant={variant}
       banner={
         banner ? (
           <Notice

@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import ads, health, speech
+from .api import ads, health, speech, video
 from .config import FRONTEND_DIST
 from .errors import validation_exception_handler
 
@@ -28,7 +28,9 @@ def _mount_frontend(application: FastAPI) -> None:
     resolved_dist = FRONTEND_DIST.resolve()
     index_file = FRONTEND_DIST / "index.html"
 
-    @application.get("/{full_path:path}", include_in_schema=False)
+    @application.api_route(
+        "/{full_path:path}", methods=["GET", "HEAD"], include_in_schema=False
+    )
     async def serve_frontend(full_path: str) -> FileResponse:
         # Unknown API routes must stay JSON, never the React index page.
         if full_path == "api" or full_path.startswith("api/"):
@@ -54,6 +56,7 @@ def create_app() -> FastAPI:
     application.include_router(health.router)
     application.include_router(ads.router)
     application.include_router(speech.router)
+    application.include_router(video.router)
     _mount_frontend(application)
 
     return application

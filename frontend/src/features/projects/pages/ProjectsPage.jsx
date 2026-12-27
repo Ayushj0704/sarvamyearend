@@ -14,29 +14,64 @@ function PlusIcon({ className = 'h-4 w-4' }) {
   )
 }
 
+function ArrowIcon({ className = 'h-4 w-4' }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" className={className}>
+      <path
+        d="M5.5 14.5 14.5 5.5m0 0h-6m6 0v6"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+function projectInitials(name) {
+  const words = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+  const letters = words.slice(0, 2).map((word) => Array.from(word)[0] || '')
+  return (letters.join('') || 'A').toUpperCase()
+}
+
 function ProjectsPage({ projects }) {
   const hasProjects = projects.length > 0
+  const totalAds = projects.reduce(
+    (total, project) => total + (project.ads?.length || 0),
+    0,
+  )
 
   return (
     <div>
       <section className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
         <div className="max-w-2xl">
-          <p className="text-xs font-semibold tracking-[0.2em] text-stone-500 uppercase">
-            Your projects
-          </p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance text-stone-900 sm:text-5xl">
+          <p className="ui-kicker">Your projects</p>
+          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance text-ink sm:text-5xl">
             What are you promoting?
           </h1>
-          <p className="mt-4 max-w-xl text-base leading-relaxed text-pretty text-stone-600 sm:text-lg">
+          <p className="mt-4 max-w-xl text-base leading-relaxed text-pretty text-ink-soft sm:text-lg">
             Keep each business in its own project. Set it up once, and every ad
             uses the details you saved.
           </p>
+          {hasProjects ? (
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              <span className="ui-tag ui-tag-solid">
+                {projects.length} {projects.length === 1 ? 'project' : 'projects'}
+              </span>
+              <span className="ui-tag">
+                {totalAds} saved {totalAds === 1 ? 'ad' : 'ads'}
+              </span>
+            </div>
+          ) : null}
         </div>
 
         {hasProjects ? (
           <AppLink
             to="/projects/new"
-            className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 self-start rounded-full bg-stone-900 px-6 py-3 text-base font-semibold text-stone-50 transition-colors hover:bg-stone-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900 sm:self-auto"
+            className="ui-primary inline-flex min-h-12 shrink-0 items-center justify-center gap-2 self-start rounded-full px-6 py-3 text-base font-semibold sm:self-auto"
           >
             <PlusIcon />
             New project
@@ -46,38 +81,45 @@ function ProjectsPage({ projects }) {
 
       {hasProjects ? (
         <ul className="mt-8 grid gap-4 sm:grid-cols-2">
-          {projects.map((project) => {
+          {projects.map((project, index) => {
             const adCount = project.ads.length
             return (
-              <li key={project.id}>
+              <li
+                key={project.id}
+                className="ui-stagger"
+                style={{ '--enter-delay': `${Math.min(index, 5) * 55}ms` }}
+              >
                 <AppLink
                   to={`/projects/${encodeURIComponent(project.id)}`}
-                  className="group flex h-full flex-col rounded-2xl border border-stone-200 bg-white p-5 shadow-sm transition-[border-color,box-shadow] hover:border-stone-400 hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900 sm:p-6"
+                  className="group ui-card ui-card-accent ui-card-hover flex h-full flex-col rounded-2xl border border-ink/12 bg-white p-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt sm:p-6"
                 >
                   <div className="flex items-start justify-between gap-4">
-                    <h2 className="text-xl font-semibold tracking-tight text-stone-900">
-                      {project.profile.businessName}
-                    </h2>
-                    <span className="shrink-0 rounded-full bg-stone-100 px-2.5 py-1 text-xs font-medium text-stone-600">
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <span className="ui-avatar" aria-hidden="true">
+                        {projectInitials(project.profile.businessName)}
+                      </span>
+                      <h2 className="text-xl font-semibold tracking-tight break-words text-ink">
+                        {project.profile.businessName}
+                      </h2>
+                    </div>
+                    <span className="ui-tag shrink-0">
                       {adCount === 0
                         ? 'No ads yet'
                         : `${adCount} ${adCount === 1 ? 'ad' : 'ads'}`}
                     </span>
                   </div>
 
-                  <p className="mt-3 line-clamp-3 text-sm leading-relaxed text-stone-600">
+                  <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-ink-soft">
                     {project.profile.products}
                   </p>
 
-                  <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-stone-100 pt-4">
-                    <span className="rounded-full border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700">
-                      {getToneLabel(project.profile.tone)}
-                    </span>
-                    <span className="rounded-full border border-stone-200 px-2.5 py-1 text-xs font-medium text-stone-700">
+                  <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-ink/8 pt-4">
+                    <span className="ui-tag">{getToneLabel(project.profile.tone)}</span>
+                    <span className="ui-tag">
                       {getLanguageLabel(project.profile.language)}
                     </span>
-                    <span className="ml-auto text-sm font-semibold text-stone-900 group-hover:underline">
-                      Open project
+                    <span className="ui-card-arrow ml-auto grid h-8 w-8 place-items-center rounded-full bg-paper-deep/70 text-ink-soft">
+                      <ArrowIcon />
                     </span>
                   </div>
                 </AppLink>
@@ -86,20 +128,20 @@ function ProjectsPage({ projects }) {
           })}
         </ul>
       ) : (
-        <section className="mt-10 rounded-2xl border border-dashed border-stone-300 bg-white/70 px-6 py-12 text-center sm:py-16">
-          <div className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-stone-900 text-stone-50">
+        <section className="ui-empty mt-10 rounded-2xl border border-dashed px-6 py-12 text-center sm:py-16">
+          <div className="ui-dropzone-icon mx-auto">
             <PlusIcon className="h-5 w-5" />
           </div>
-          <h2 className="mt-5 text-xl font-semibold tracking-tight text-stone-900">
+          <h2 className="mt-5 text-xl font-semibold tracking-tight text-ink">
             Create your first project
           </h2>
-          <p className="mx-auto mt-2 max-w-md text-base leading-relaxed text-stone-600">
+          <p className="mx-auto mt-2 max-w-md text-base leading-relaxed text-ink-soft">
             Add your business name, what you sell and how your ads should sound.
             It takes about a minute.
           </p>
           <AppLink
             to="/projects/new"
-            className="mt-7 inline-flex min-h-12 items-center justify-center rounded-full bg-stone-900 px-7 py-3 text-base font-semibold text-stone-50 transition-colors hover:bg-stone-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
+            className="ui-primary mt-7 inline-flex min-h-12 items-center justify-center rounded-full px-7 py-3 text-base font-semibold"
           >
             Create project
           </AppLink>

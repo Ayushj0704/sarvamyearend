@@ -23,6 +23,15 @@ export const DATA_VERSION = 1
 export const LANGUAGES = Object.freeze([
   { code: 'en', label: 'English' },
   { code: 'hi', label: 'हिन्दी' },
+  { code: 'bn', label: 'বাংলা' },
+  { code: 'gu', label: 'ગુજરાતી' },
+  { code: 'kn', label: 'ಕನ್ನಡ' },
+  { code: 'ml', label: 'മലയാളം' },
+  { code: 'mr', label: 'मराठी' },
+  { code: 'od', label: 'ଓଡ଼ିଆ' },
+  { code: 'pa', label: 'ਪੰਜਾਬੀ' },
+  { code: 'ta', label: 'தமிழ்' },
+  { code: 'te', label: 'తెలుగు' },
 ])
 export const LANGUAGE_CODES = Object.freeze(LANGUAGES.map((item) => item.code))
 export const DEFAULT_LANGUAGE = 'en'
@@ -45,6 +54,7 @@ export const PROFILE_LIMITS = Object.freeze({
 
 export const AD_LIMITS = Object.freeze({
   occasion: 500,
+  changeRequest: 500,
   ideaTitle: 160,
   ideaReason: 600,
   contentPiece: 4000,

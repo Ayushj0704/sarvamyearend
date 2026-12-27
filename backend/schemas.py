@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .config import (
     MAX_BUSINESS_NAME_CHARS,
+    MAX_CHANGE_REQUEST_CHARS,
     MAX_CONTENT_PIECE_CHARS,
     MAX_DESCRIPTION_CHARS,
     MAX_IDEA_REASON_CHARS,
@@ -16,10 +17,13 @@ from .config import (
     MAX_PRICES_CHARS,
     MAX_PRODUCTS_CHARS,
     MAX_PROMPT_HISTORY,
+    MAX_REVISION_STYLE_ADS,
     MAX_VOICEOVER_CHARS,
 )
 
-LanguageCode = Literal["en", "hi"]
+LanguageCode = Literal[
+    "en", "hi", "bn", "gu", "kn", "ml", "mr", "od", "pa", "ta", "te"
+]
 Tone = Literal["friendly", "playful", "festive", "premium", "simple"]
 
 
@@ -156,11 +160,30 @@ class AdContextRequest(StrictModel):
 
 
 class IdeasRequest(AdContextRequest):
-    pass
+    use_idea_notes: bool = False
 
 
 class ContentRequest(AdContextRequest):
     idea: AdIdea
+
+
+class AdRevisionRequest(StrictModel):
+    profile: ProjectProfile
+    current_ad: RecentAd
+    recent_ads: list[RecentAd] = Field(
+        default_factory=list, max_length=MAX_REVISION_STYLE_ADS
+    )
+    change_request: str = Field(
+        min_length=1, max_length=MAX_CHANGE_REQUEST_CHARS
+    )
+
+    @field_validator("change_request")
+    @classmethod
+    def change_request_must_not_be_blank(cls, value: str) -> str:
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Describe the change you want first.")
+        return cleaned
 
 
 class IdeasResponse(StrictModel):

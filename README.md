@@ -2,45 +2,150 @@
 
 **Tell it what you sell and what's coming up. Get an ad you can share, in your language.**
 
-Built for the Sarvam Year-End Hackathon (Open Initiative track), for small businesses
-that sell on WhatsApp or Instagram.
+Built for the Sarvam Year-End Hackathon (Open Initiative track), for homepreneurs,
+social sellers and solopreneurs. AutoAd turns an occasion into campaign ideas, ready-to-
+share ad copy, a voiceover, image ads and a short video, without inventing prices,
+discounts, claims or urgency.
 
-## Working now
-- Type or speak about a product, with an editable transcript
-- Ad copy generation
-- Voiceover with playback and download
+## What works now
 
-## Planned
-- 3 campaign ideas for an occasion, then content for the chosen one
-- Changes by voice or text
-- Image ad and video ad from a product photo
-- Share through the phone's share menu
-- More Indian languages
+- **Landing page** at `/` with a centered-logo opening splash, a product film,
+  a pinned three-step scroll walkthrough, gentle parallax, reveal motion, a marquee,
+  responsive layouts and `prefers-reduced-motion` support.
+  The calm, mobile-first app lives under `/projects`.
+- **Projects** saved in the browser: business name, products, optional prices, tone and
+  one output language. Create, edit, view, and keep each business separate.
+- **Occasion → ideas → ad**: type or record up to 30 seconds, edit the transcript, check
+  an optional idea-notes playbook, get 3–5 campaign ideas with a short reason, pick one,
+  and get four finished pieces: Instagram caption, WhatsApp message, video script and
+  voiceover script.
+- **Different-project guard**: an occasion for another business returns no ideas and
+  asks the user to create a separate project.
+- **Voiceover**: generate spoken audio in the project's output language, play it,
+  download or share the WAV, and optionally include it in the video ad.
+- **Saved ads** in project history: reopen, duplicate, delete with confirmation,
+  direct-edit any text piece, or ask for changes by typing or voice. Unsaved direct
+  edits must be saved or discarded before applying a change request. Changes are stored
+  under the same ad ID and keep the saved language, dates, occasion and idea.
+- **Photo ads** from one product photo:
+  - **Image ads**: three browser-drawn 1080×1080 PNG templates: *Bold poster*,
+    *Warm frame* and *Colour split*.
+  - **Video ads**: FFmpeg composes a 9:16 MP4 (720×1280, 25 fps, H.264 + optional AAC)
+    from the photo, a transparent text overlay and an optional voiceover. Silent videos
+    default to 8 seconds; voiceover length is clamped to 5–20 seconds.
+- **Sharing**: Web Share API with files where supported, and browser download as the
+  fallback. Cancelling the share sheet does not download. Images, videos, WAV and MP4
+  files can be downloaded.
+- **Optional idea notes**: an opt-in switch on New ad adds a few general creative
+  prompts from 41 static JSON notes using simple keyword retrieval (top 4 with evergreen
+  fallback). No vector database, no facts from other projects.
+- **Honest failure handling**: clear messages for missing API key, rate limits/no
+  credits, bad audio, invalid photos, oversized files, missing FFmpeg, FFmpeg timeouts
+  and missing, damaged or full browser storage. API actions make one request per user
+  click; there are no automatic retry loops.
+
+## Languages
+
+Choose one output language per project; ideas, ad text, scripts, voiceover and canvas
+text follow it. Fonts load from Google Fonts (Noto Sans for Latin, plus Noto script
+families for Indian languages) and are used on the browser canvas too.
+
+| Code | Language | Voice / speech wiring |
+|---|---|---|
+| `en` | English | Configured; full live flow verified |
+| `hi` | हिन्दी | Configured; full live flow verified |
+| `bn` | বাংলা | Configured; voiceover live smoke-tested |
+| `gu` | ગુજરાતી | Configured in backend prompts and speech settings |
+| `kn` | ಕನ್ನಡ | Configured in backend prompts and speech settings |
+| `ml` | മലയാളം | Configured in backend prompts and speech settings |
+| `mr` | मराठी | Configured in backend prompts and speech settings |
+| `od` | ଓଡ଼ିଆ | Configured in backend prompts and speech settings |
+| `pa` | ਪੰਜਾਬੀ | Configured in backend prompts and speech settings |
+| `ta` | தமிழ் | Configured in backend prompts and speech settings |
+| `te` | తెలుగు | Configured in backend prompts and speech settings |
+
+Voice languages, BCP-47 codes and persona speakers live in `backend/config.py`.
+English and Hindi were verified end-to-end first (ideas, content, revision, voiceover
+and transcription). Bengali received a live voiceover smoke test. The remaining
+languages are wired to the same single flow and covered by unit tests; live smoke tests
+for each of their voices should be run before making specific quality claims.
 
 ## Sarvam products used
-| Product | Used for |
-|---|---|
-| Saaras | Speech to text |
-| Sarvam 105B | Ad copy |
-| Bulbul | Voiceover |
 
-## Tech stack
-React, Vite, Tailwind CSS, Python, FastAPI
+| Product / model | Used for |
+|---|---|
+| **Saaras v4** (`saaras:v4`) | Speech to text for recorded or uploaded audio; transcript is editable |
+| **Sarvam 105B** (`sarvam-105b`) | Campaign ideas, ad content and change requests, with strict JSON schemas and no retries |
+| **Bulbul v4 Flash** (`bulbul:v4-flash`) | Voiceover generation as WAV |
+
+All Sarvam calls are backend-only. The API key is read from `SARVAM_API_KEY` in `.env`
+and is never sent to the browser.
+
+## Tech stack and structure
+
+- `frontend/` · React 19, Vite, Tailwind CSS v4, plain CSS motion, browser canvas for
+  image ads. No backend logic or API keys in the frontend.
+- `backend/` · Python, FastAPI, uvicorn, Pydantic, `sarvamai`. Serves API routes and the
+  built React app from `frontend/dist` with SPA fallback and JSON 404s for unknown
+  `/api/...` routes.
+- **FFmpeg + ffprobe** · used by the backend for video ads only (found on `PATH` by
+  default, or set `FFMPEG_BIN` / `FFPROBE_BIN`).
+- **Browser `localStorage`** · versioned key `autoad.data.v1` stores projects and saved
+  ad text only. Photos and voiceover blobs stay in browser memory for the current tab;
+  a photo is uploaded only when the user chooses **Create video ad**. There is no login
+  and no database.
+
+### Data and context limits
+
+- Prompts receive only the saved project profile and the most recent 3 finalised ads.
+- Revision prompts receive the current saved ad plus at most 2 other recent ads for
+  style reference only.
+- Model rules forbid inventing prices, discounts, offers, dates, quantities, product
+  claims, guarantees, contact details, urgency, sales promises or engagement results.
+- Optional idea notes are general brainstorming prompts only and are never treated as
+  business facts.
+
+## API routes
+
+| Method | Route | Purpose |
+|---|---|---|
+| `GET` | `/api/health` | Safe health check (reports whether a key is configured) |
+| `POST` | `/api/generate` | Simple legacy ad-copy endpoint (not used by the main UI flow) |
+| `POST` | `/api/ideas` | Different-project check + 3–5 ideas (optional `use_idea_notes`) |
+| `POST` | `/api/ad-content` | Caption, WhatsApp message, video script, voiceover script |
+| `POST` | `/api/revise-ad` | Revise a saved ad from a text/voice change request |
+| `POST` | `/api/transcribe` | Speech to text from an audio upload |
+| `POST` | `/api/voiceover` | WAV voiceover from a script and language |
+| `POST` | `/api/video-ad` | MP4 video ad from photo, optional overlay PNG and optional audio |
 
 ## Run locally
-Needs Python 3.10+, Node.js LTS and a Sarvam API key from https://indus.sarvam.ai/key-management
+
+### Requirements
+
+- Python 3.10+ (Python 3.12 is used in the container image)
+- Node.js LTS and npm
+- A Sarvam API key from <https://indus.sarvam.ai/key-management>
+- FFmpeg and ffprobe on `PATH` (needed for video ads; the rest of the app runs without
+  FFmpeg and shows a clear message if video is requested)
+
+### Setup
 
 ```bash
-git clone <your-repo-url>
-cd <repo-folder>
 python -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-cp .env.example .env           # then add your SARVAM_API_KEY
+
+cp .env.example .env             # Windows: copy .env.example .env
+# Put SARVAM_API_KEY=... in .env. Keep .env private; it is gitignored.
+```
+
+Start the API from the repository root:
+
+```bash
 uvicorn main:app --reload
 ```
 
-In a second terminal:
+Start the frontend dev server in a second terminal:
 
 ```bash
 cd frontend
@@ -48,11 +153,78 @@ npm install
 npm run dev
 ```
 
-Open the address that Vite prints.
+Open the address Vite prints. Its `/api` proxy points at `http://127.0.0.1:8000`.
+For a quick backend check: `http://127.0.0.1:8000/api/health`.
 
-## Demo
-- Live link: _add after deployment_
-- Demo video: _add after recording_
+### Production build (FastAPI serves the React build)
 
-## Team
-_Your name(s)_
+```bash
+cd frontend
+npm ci
+npm run build
+cd ..
+uvicorn main:app --host 0.0.0.0 --port 8000 --proxy-headers
+```
+
+Open `http://127.0.0.1:8000/`. The FastAPI server serves the landing page at `/`, the
+dashboard at `/projects`, deep links such as `/projects/<id>/ads/<adId>`, and returns
+JSON 404 for unknown `/api/...` paths.
+
+### Docker (production image with FFmpeg)
+
+```bash
+docker build -t autoad .
+docker run --rm -p 8000:8000 --env-file .env autoad
+```
+
+The image builds the frontend in a Node stage, then runs FastAPI on `python:3.12-slim`
+with `ffmpeg` installed. `.env` is not copied into the image; pass it at runtime. Deploy
+the container on any HTTPS-capable host; the platform's TLS terminator handles HTTPS
+while uvicorn gets `--proxy-headers`. A public live URL is not included in this
+repository yet.
+
+## Tests and checks
+
+From the repository root:
+
+```bash
+.venv\Scripts\python.exe -m unittest discover -s backend/tests   # Windows
+# source .venv/bin/activate && python -m unittest discover -s backend/tests  # macOS/Linux
+```
+
+From `frontend/`:
+
+```bash
+npm test
+npm run lint
+npm run build
+```
+
+Verified in this working tree:
+
+- Backend: 40 tests pass (including real FFmpeg MP4 generation when FFmpeg is installed,
+  mocked error paths, optional idea notes, validation and revision flows).
+- Frontend: 68 tests pass; lint and production build pass.
+- Headless browser end-to-end checks passed for: landing CTA and routes, mobile
+  dashboard/project/new-ad screens with the mic visible without scrolling, saved-ad
+  media studio, invalid photo error, all three image templates, PNG download, Web Share
+  image path, WAV/video fallback downloads, real video ad with voiceover audio, Hindi
+  ad rendering, and no console/runtime errors.
+- Live Sarvam smoke check passed (one call per action): English and Hindi ideas (English
+  with optional idea notes), ad content, revision, voiceover and transcription, plus a
+  different-project guard call and one added-language (Bengali) voiceover.
+
+## Demo and submission docs
+
+- [Demo script](docs/DEMO_SCRIPT.md) · shot-by-shot walkthrough for a 2–3 minute video.
+- [Submission checklist](docs/SUBMISSION.md) · fields and links to fill in before
+  submitting, plus talking points and limitations.
+
+Live link, demo video and team names are placeholders until deployment and recording.
+
+## Not included
+
+AI image generation beyond browser templates, viral video generation, Canva integration,
+automatic posting to social platforms, accounts/sync, brand voice training from uploaded
+ads, and paid analytics are intentionally out of scope. Any external social posting is
+left to the user through the share sheet or downloaded file.

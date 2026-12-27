@@ -43,33 +43,33 @@ function ProjectFormPage({ mode, project, store, onSaveStore, onSaved }) {
 
   const backTo = isEdit
     ? `/projects/${encodeURIComponent(project.id)}`
-    : '/'
+    : '/projects'
 
   return (
     <div className="max-w-2xl">
       <AppLink
         to={backTo}
-        className="inline-flex items-center gap-1.5 rounded-lg text-sm font-medium text-stone-600 transition-colors hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-stone-900"
+        className="ui-quiet-link inline-flex items-center gap-1.5 rounded-lg text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
       >
         <span aria-hidden="true">&larr;</span>
         {isEdit ? 'Back to project' : 'All projects'}
       </AppLink>
 
       <header className="mt-5">
-        <p className="text-xs font-semibold tracking-[0.2em] text-stone-500 uppercase">
+        <p className="ui-kicker">
           {isEdit ? 'Edit profile' : 'New project'}
         </p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance text-stone-900 sm:text-4xl">
+        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance text-ink sm:text-4xl">
           {isEdit ? 'Edit project profile' : 'Create a project'}
         </h1>
-        <p className="mt-3 max-w-xl text-base leading-relaxed text-stone-600">
+        <p className="mt-3 max-w-xl text-base leading-relaxed text-ink-soft">
           {isEdit
             ? 'Update your business details. Future ads will use these saved details.'
             : 'Tell AutoAd about your business once. Every ad you make will use these details automatically.'}
         </p>
       </header>
 
-      <div className="mt-8 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-8">
+      <div className="ui-card ui-card-accent mt-8 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-8">
         <ProjectForm
           initialProfile={isEdit ? project.profile : createEmptyProfile()}
           submitLabel={isEdit ? 'Save changes' : 'Save project'}

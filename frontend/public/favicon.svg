@@ -1,11 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="16" fill="#1c1917" />
-  <path
-    d="M20 46 32 18l12 28M25 38h14"
-    fill="none"
-    stroke="#faf9f6"
-    stroke-width="5"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-  />
+  <rect width="64" height="64" rx="13" fill="#0647A5"/>
+  <g fill="#5ED8C8">
+    <path d="M22 7h20l14.5 20h-49L22 7Z" stroke="#5ED8C8" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="13.6" cy="28" r="6.1"/>
+    <circle cx="25.9" cy="28" r="6.1"/>
+    <circle cx="38.1" cy="28" r="6.1"/>
+    <circle cx="50.4" cy="28" r="6.1"/>
+  </g>
+  <rect x="20" y="36" width="24" height="18" rx="5.5" fill="#FFFFFF"/>
+  <g fill="#0647A5">
+    <rect x="24.4" y="43" width="3.2" height="5" rx="1.6"/>
+    <rect x="29" y="39.5" width="3.2" height="12" rx="1.6"/>
+    <rect x="33.6" y="41.8" width="3.2" height="8" rx="1.6"/>
+    <rect x="38.2" y="43.5" width="3.2" height="4" rx="1.6"/>
+  </g>
 </svg>

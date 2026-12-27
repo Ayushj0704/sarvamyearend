@@ -356,9 +356,7 @@ function VoiceInput({
     statusText = 'Turning your voice into text…'
   }
 
-  const micButtonClass = isRecording
-    ? 'bg-red-600 text-white ring-4 ring-red-100 hover:bg-red-700'
-    : 'bg-stone-900 text-stone-50 hover:bg-stone-700'
+  const micButtonClass = isRecording ? 'ui-mic is-recording' : 'ui-mic'
 
   return (
     <div>
@@ -368,7 +366,7 @@ function VoiceInput({
           onClick={handleMicClick}
           disabled={micDisabled}
           aria-pressed={isRecording}
-          className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900 disabled:cursor-not-allowed disabled:opacity-60 ${micButtonClass}`}
+          className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 py-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-60 ${micButtonClass}`}
         >
           {isBusy ? (
             <Spinner />
@@ -384,7 +382,7 @@ function VoiceInput({
           type="button"
           onClick={() => fileInputRef.current?.click()}
           disabled={uploadDisabled}
-          className="inline-flex min-h-12 items-center justify-center rounded-full border border-stone-300 bg-white px-5 py-3 text-sm font-semibold text-stone-800 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900 disabled:cursor-not-allowed disabled:opacity-50"
+          className="ui-secondary inline-flex min-h-12 items-center justify-center rounded-full border border-ink/15 bg-white px-5 py-3 text-sm font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50"
         >
           Upload audio
         </button>
@@ -402,20 +400,22 @@ function VoiceInput({
         <p
           aria-live="polite"
           className={`mt-3 flex items-center gap-2 text-sm font-medium ${
-            isRecording ? 'text-red-700' : 'text-stone-600'
+            isRecording ? 'text-red-700' : 'text-ink-soft'
           }`}
         >
           {isRecording ? (
-            <span
-              aria-hidden="true"
-              className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-red-600"
-            />
+            <span aria-hidden="true" className="ui-wave shrink-0">
+              <span />
+              <span />
+              <span />
+              <span />
+            </span>
           ) : null}
           {statusText}
         </p>
       ) : null}
 
-      {hint ? <p className="mt-2 text-sm leading-relaxed text-stone-600">{hint}</p> : null}
+      {hint ? <p className="mt-2 text-sm leading-relaxed text-ink-soft">{hint}</p> : null}
 
       {error ? (
         <p

@@ -166,6 +166,46 @@ export function duplicateSavedAd(
   }
 }
 
+export function updateSavedAdContent(
+  store,
+  projectId,
+  adId,
+  contentInput,
+  { now = new Date().toISOString(), language } = {},
+) {
+  const project = findProject(store, projectId)
+  if (!project) throw projectNotFoundError()
+
+  const existing = findSavedAd(project, adId)
+  if (!existing) throw adNotFoundError()
+
+  const normalized = createSavedAd(
+    {
+      occasion: existing.occasion,
+      idea: existing.idea,
+      content: contentInput,
+      language: language ?? existing.language,
+    },
+    { id: existing.id, now },
+  )
+  const ad = {
+    ...normalized,
+    createdAt: existing.createdAt,
+    updatedAt: normalized.updatedAt,
+  }
+  const updated = {
+    ...project,
+    ads: project.ads.map((item) => (item.id === adId ? ad : item)),
+    updatedAt: ad.updatedAt,
+  }
+
+  return {
+    ad,
+    project: updated,
+    store: updateProjectInStore(store, projectId, () => updated),
+  }
+}
+
 export function deleteSavedAd(
   store,
   projectId,

@@ -3,12 +3,14 @@ import assert from 'node:assert/strict'
 
 import {
   DATA_VERSION,
+  LANGUAGES,
   PROMPT_HISTORY_LIMIT,
   buildPromptContext,
   createEmptyProfile,
   createEmptyStore,
   createProject,
   createSavedAd,
+  getLanguageLabel,
   normalizeStore,
   validateProfile,
 } from '../src/features/projects/model.js'
@@ -126,6 +128,17 @@ test('profile defaults and strict validation', () => {
     tone: 'friendly',
     language: 'en',
   })
+})
+
+test('supported languages cover English, Hindi and the other Sarvam languages', () => {
+  assert.deepEqual(
+    LANGUAGES.map((item) => item.code),
+    ['en', 'hi', 'bn', 'gu', 'kn', 'ml', 'mr', 'od', 'pa', 'ta', 'te'],
+  )
+  assert.equal(getLanguageLabel('ta'), 'தமிழ்')
+  const tamil = validateProfile({ ...VALID_PROFILE, language: 'ta' })
+  assert.equal(tamil.valid, true)
+  assert.equal(tamil.profile.language, 'ta')
 })
 
 test('createProject creates a clean project and rejects incomplete profiles', () => {

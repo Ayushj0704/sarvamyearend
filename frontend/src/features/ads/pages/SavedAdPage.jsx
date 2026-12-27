@@ -1,12 +1,46 @@
+import { useEffect, useRef, useState } from 'react'
 import { AppLink } from '../../../app/router.jsx'
-import { getLanguageLabel } from '../../projects/model.js'
+import Notice from '../../../components/Notice.jsx'
+import Spinner from '../../../components/Spinner.jsx'
+import { ApiError } from '../../../lib/api.js'
+import VoiceInput from '../../voice/VoiceInput.jsx'
+import VoiceoverPanel from '../../voice/VoiceoverPanel.jsx'
+import { updateSavedAdContent } from '../../projects/operations.js'
+import { AD_LIMITS, getLanguageLabel } from '../../projects/model.js'
+import AdMediaStudio from '../AdMediaStudio.jsx'
+import { requestAdRevision } from '../api.js'
 
-const CONTENT_PIECES = [
-  { title: 'Instagram caption', key: 'instagramCaption' },
-  { title: 'WhatsApp message', key: 'whatsappMessage' },
-  { title: 'Video script', key: 'videoScript' },
-  { title: 'Voiceover script', key: 'voiceoverScript' },
+const PIECES = [
+  { title: 'Instagram caption', key: 'instagramCaption', rows: 4 },
+  { title: 'WhatsApp message', key: 'whatsappMessage', rows: 4 },
+  { title: 'Video script', key: 'videoScript', rows: 6 },
+  { title: 'Voiceover script', key: 'voiceoverScript', rows: 4 },
 ]
+
+const PRIMARY_BUTTON =
+  'ui-primary inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 py-3 text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50'
+
+const SECONDARY_BUTTON =
+  'ui-secondary inline-flex min-h-12 items-center justify-center rounded-full border border-ink/15 bg-white px-5 py-3 text-sm font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50'
+
+const TEXT_LINK =
+  'ui-quiet-link rounded-lg text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt'
+
+const INPUT_CLASS =
+  'ui-input w-full rounded-xl border border-ink/15 bg-white px-3.5 py-3 text-base leading-relaxed text-ink shadow-sm transition-colors placeholder:text-ink-soft/60 focus:border-cobalt focus:ring-2 focus:ring-cobalt/15 focus:outline-none disabled:bg-paper-deep/60 disabled:text-ink-soft/80'
+
+function draftFromContent(content) {
+  return Object.fromEntries(
+    PIECES.map(({ key }) => [
+      key,
+      typeof content?.[key] === 'string' ? content[key] : '',
+    ]),
+  )
+}
+
+function comparableText(value) {
+  return typeof value === 'string' ? value.trim() : ''
+}
 
 function formatDate(isoDate) {
   const date = new Date(isoDate)
@@ -18,86 +52,457 @@ function formatDate(isoDate) {
   }).format(date)
 }
 
-function ContentCard({ title, text }) {
-  return (
-    <section className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
-      <h2 className="text-xs font-semibold tracking-[0.16em] text-stone-500 uppercase">
-        {title}
-      </h2>
-      <p className="mt-3 text-base leading-relaxed break-words whitespace-pre-wrap text-stone-800">
-        {text}
-      </p>
-    </section>
-  )
-}
+function SavedAdPage({ project, ad, store, onSaveStore }) {
+  const { profile } = project
+  const [draft, setDraft] = useState(() => draftFromContent(ad.content))
+  const [changeRequest, setChangeRequest] = useState('')
+  const [changeNotice, setChangeNotice] = useState(null)
+  const [editNotice, setEditNotice] = useState(null)
+  const [isRevising, setIsRevising] = useState(false)
+  const [isVoiceBusy, setIsVoiceBusy] = useState(false)
+  const [voiceoverBlob, setVoiceoverBlob] = useState(null)
+  const mountedRef = useRef(true)
+  const controllerRef = useRef(null)
 
-function SavedAdPage({ project, ad }) {
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      controllerRef.current?.abort()
+    }
+  }, [])
+
   const savedDate = formatDate(ad.updatedAt || ad.createdAt)
-  const ideaTitle = typeof ad.idea?.title === 'string' ? ad.idea.title.trim() : ''
+  const projectPath = `/projects/${encodeURIComponent(project.id)}`
+  const isDirty = PIECES.some(
+    ({ key }) =>
+      comparableText(draft[key]) !== comparableText(ad.content?.[key]),
+  )
+  const ideaTitle =
+    typeof ad.idea?.title === 'string' ? ad.idea.title.trim() : ''
   const ideaReason =
     typeof ad.idea?.reason === 'string' ? ad.idea.reason.trim() : ''
+  const draftVoiceoverScript = comparableText(draft.voiceoverScript)
+
+  function operationErrorMessage(error, fallback) {
+    if (error?.name === 'ProjectNotFoundError') {
+      return 'This project no longer exists in this browser. Go back to your projects and try again.'
+    }
+    if (error?.name === 'AdNotFoundError') {
+      return 'This saved ad no longer exists. Go back to the project and refresh.'
+    }
+    return fallback
+  }
+
+  function handleDraftChange(key, value) {
+    setDraft((current) => ({ ...current, [key]: value }))
+    if (editNotice) setEditNotice(null)
+  }
+
+  function handleDiscardDraft() {
+    if (isRevising) return
+    setDraft(draftFromContent(ad.content))
+    setEditNotice(null)
+  }
+
+  function handleSaveDraft() {
+    if (isRevising) return
+    setEditNotice(null)
+
+    if (!PIECES.some(({ key }) => comparableText(draft[key]))) {
+      setEditNotice({
+        tone: 'error',
+        message: 'Add at least one piece of ad text before saving.',
+      })
+      return
+    }
+    if (!store || typeof onSaveStore !== 'function') {
+      setEditNotice({
+        tone: 'error',
+        message: 'Could not save changes right now. Please refresh and try again.',
+      })
+      return
+    }
+
+    try {
+      const result = updateSavedAdContent(store, project.id, ad.id, draft, {
+        language: ad.language,
+      })
+      const saved = onSaveStore(result.store)
+      if (!saved.ok) {
+        setEditNotice({ tone: 'error', message: saved.message })
+        return
+      }
+      setDraft(draftFromContent(result.ad.content))
+      setEditNotice({ tone: 'info', message: 'Changes saved to history.' })
+    } catch (error) {
+      if (
+        typeof error?.message === 'string' &&
+        error.message.startsWith('An ad needs')
+      ) {
+        setEditNotice({ tone: 'error', message: error.message })
+        return
+      }
+      setEditNotice({
+        tone: 'error',
+        message: operationErrorMessage(
+          error,
+          'Could not save changes right now. Please try again.',
+        ),
+      })
+    }
+  }
+
+  function handleChangeRequestChange(event) {
+    setChangeRequest(event.target.value)
+    if (changeNotice) setChangeNotice(null)
+  }
+
+  function handleTranscript(text) {
+    const cleaned = typeof text === 'string' ? text.trim() : ''
+    if (!cleaned) return
+    setChangeRequest((current) => {
+      const existing = current.trimEnd()
+      const joined = existing ? `${existing} ${cleaned}` : cleaned
+      return joined.slice(0, AD_LIMITS.changeRequest)
+    })
+    if (changeNotice) setChangeNotice(null)
+  }
+
+  async function handleApplyChanges(event) {
+    event.preventDefault()
+    if (isRevising || isVoiceBusy) return
+    if (isDirty) {
+      setChangeNotice({
+        tone: 'error',
+        message:
+          'Save or discard your text edits first, then ask for changes.',
+      })
+      return
+    }
+
+    const requestText = changeRequest.trim()
+    if (!requestText) {
+      setChangeNotice({
+        tone: 'error',
+        message: 'Describe the change you want first, or record it with the mic.',
+      })
+      return
+    }
+
+    setChangeNotice(null)
+    setEditNotice(null)
+    setIsRevising(true)
+    const controller = new AbortController()
+    controllerRef.current = controller
+
+    try {
+      const revisedContent = await requestAdRevision({
+        project,
+        ad,
+        changeRequest: requestText,
+        signal: controller.signal,
+      })
+      if (!mountedRef.current || controller.signal.aborted) return
+
+      setDraft(draftFromContent(revisedContent))
+      setChangeRequest('')
+
+      if (!store || typeof onSaveStore !== 'function') {
+        setChangeNotice({
+          tone: 'error',
+          message:
+            "The ad was revised, but it couldn't be saved. Use Save changes to try again.",
+        })
+        return
+      }
+
+      try {
+        const result = updateSavedAdContent(
+          store,
+          project.id,
+          ad.id,
+          revisedContent,
+          { language: ad.language },
+        )
+        const saved = onSaveStore(result.store)
+        if (!saved.ok) {
+          setChangeNotice({
+            tone: 'error',
+            message: `The ad was revised, but it couldn't be saved. ${saved.message}`,
+          })
+          return
+        }
+        setDraft(draftFromContent(result.ad.content))
+        setChangeNotice({
+          tone: 'info',
+          message: 'Changes applied and saved to history.',
+        })
+      } catch (error) {
+        setChangeNotice({
+          tone: 'error',
+          message: `The ad was revised, but it couldn't be saved. ${operationErrorMessage(
+            error,
+            'Use Save changes to try again.',
+          )}`,
+        })
+      }
+    } catch (caught) {
+      if (!mountedRef.current || caught?.name === 'AbortError') return
+      setChangeNotice({
+        tone: 'error',
+        message:
+          caught instanceof ApiError
+            ? caught.message
+            : 'Could not update this ad right now. Please try again.',
+      })
+    } finally {
+      if (controllerRef.current === controller) controllerRef.current = null
+      if (mountedRef.current) setIsRevising(false)
+    }
+  }
 
   return (
     <div className="max-w-2xl">
       <AppLink
-        to={`/projects/${encodeURIComponent(project.id)}`}
-        className="inline-flex items-center gap-1.5 rounded-lg text-sm font-medium text-stone-600 transition-colors hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-stone-900"
+        to={projectPath}
+        className="ui-quiet-link inline-flex items-center gap-1.5 rounded-lg text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
       >
         <span aria-hidden="true">&larr;</span>
         Back to project
       </AppLink>
 
       <header className="mt-4">
-        <p className="text-xs font-semibold tracking-[0.2em] text-stone-500 uppercase">
-          Saved ad · {project.profile.businessName}
-        </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight break-words text-balance text-stone-900 sm:text-4xl">
+        <p className="ui-kicker">Saved ad · {profile.businessName}</p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight break-words text-balance text-ink sm:text-4xl">
           {ad.occasion}
         </h1>
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-medium text-stone-500">
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-medium text-ink-soft">
           {savedDate ? <span>Saved {savedDate}</span> : null}
-          <span className="rounded-full border border-stone-200 bg-white px-2.5 py-1">
-            {getLanguageLabel(ad.language)}
-          </span>
+          <span className="ui-tag">{getLanguageLabel(ad.language)}</span>
+          {isDirty ? (
+            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
+              Unsaved changes
+            </span>
+          ) : null}
         </div>
       </header>
 
-      {ideaTitle || ideaReason ? (
-        <section className="mt-5 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5">
-          <p className="text-xs font-semibold tracking-[0.16em] text-stone-500 uppercase">
-            Chosen idea
+      <nav aria-label="Saved ad sections" className="ui-jumpbar">
+        <a href="#revise">Ask for changes</a>
+        <a href="#edit-text">Edit text</a>
+        {draftVoiceoverScript ? <a href="#voiceover">Voiceover</a> : null}
+        <a href="#photo-ads-heading">Photo and video</a>
+      </nav>
+
+      <section
+        id="revise"
+        aria-labelledby="change-request-heading"
+        className="ui-card ui-revision-panel mt-6 scroll-mt-24 rounded-2xl border p-5 sm:p-6"
+      >
+        <h2
+          id="change-request-heading"
+          className="text-base font-semibold text-ink"
+        >
+          Ask for changes
+        </h2>
+        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+          Tell AutoAd what to change in this saved ad. Use your voice or type
+          it. AutoAd keeps your saved facts and language.
+        </p>
+
+        <form onSubmit={handleApplyChanges} className="mt-4">
+          <label
+            htmlFor="change-request"
+            className="block text-sm font-semibold text-ink"
+          >
+            What should change?
+          </label>
+          <textarea
+            id="change-request"
+            name="changeRequest"
+            value={changeRequest}
+            onChange={handleChangeRequestChange}
+            maxLength={AD_LIMITS.changeRequest}
+            rows={3}
+            disabled={isRevising}
+            placeholder="e.g. Make the caption shorter and keep the WhatsApp message friendly."
+            className={`mt-2 resize-y ${INPUT_CLASS}`}
+          />
+          <p className="mt-1 text-right text-xs text-ink-soft/80">
+            {changeRequest.length}/{AD_LIMITS.changeRequest}
           </p>
+
+          <div className="ui-mic-panel">
+            <VoiceInput
+              onTranscript={handleTranscript}
+              onBusyChange={setIsVoiceBusy}
+              buttonLabel="Record change"
+              hint="Up to 30 seconds. Edit the transcript above before applying."
+              disabled={isRevising}
+            />
+          </div>
+
+          {changeNotice ? (
+            <div className="mt-4">
+              <Notice
+                tone={changeNotice.tone}
+                onDismiss={() => setChangeNotice(null)}
+              >
+                {changeNotice.message}
+              </Notice>
+            </div>
+          ) : null}
+
+          <div className="mt-4">
+            <button
+              type="submit"
+              disabled={
+                isRevising || isVoiceBusy || !changeRequest.trim() || isDirty
+              }
+              className={`w-full sm:w-auto ${PRIMARY_BUTTON}`}
+            >
+              {isRevising ? (
+                <>
+                  <Spinner />
+                  Updating your ad…
+                </>
+              ) : (
+                'Apply changes'
+              )}
+            </button>
+            {isDirty ? (
+              <p className="mt-2 text-sm text-ink-soft">
+                Save or discard your text edits first, then ask for changes.
+              </p>
+            ) : null}
+          </div>
+        </form>
+      </section>
+
+      {ideaTitle || ideaReason ? (
+        <section className="ui-card mt-4 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6">
+          <h2 className="ui-kicker">Chosen idea</h2>
           {ideaTitle ? (
-            <p className="mt-1 text-base font-medium break-words text-stone-900">
+            <p className="mt-2 text-base leading-snug font-semibold break-words text-ink">
               {ideaTitle}
             </p>
           ) : null}
           {ideaReason ? (
-            <p className="mt-1 text-sm leading-relaxed break-words text-stone-600">
+            <p className="mt-1 text-sm leading-relaxed break-words text-ink-soft">
               {ideaReason}
             </p>
           ) : null}
         </section>
       ) : null}
 
-      <div className="mt-4 grid gap-4">
-        {CONTENT_PIECES.map(({ title, key }) => (
-          <ContentCard key={key} title={title} text={ad.content?.[key] || ''} />
-        ))}
+      <div id="edit-text" className="mt-6 scroll-mt-24">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="ui-kicker">Direct editing</p>
+            <h2 className="mt-2 text-base font-semibold text-ink">
+              Edit ad text
+            </h2>
+            <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+              Change any section directly, then save your changes.
+            </p>
+          </div>
+          {isDirty ? (
+            <span className="self-start rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900 sm:self-auto">
+              Unsaved changes
+            </span>
+          ) : null}
+        </div>
+
+        <div className="mt-4 grid gap-4">
+          {PIECES.map(({ title, key, rows }) => (
+            <section
+              key={key}
+              className="ui-card ui-piece-card rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6"
+            >
+              <div className="flex items-baseline justify-between gap-3">
+                <label
+                  htmlFor={`ad-edit-${key}`}
+                  className="ui-kicker"
+                >
+                  {title}
+                </label>
+                <span className="text-xs text-ink-soft/60">
+                  {draft[key].length}/{AD_LIMITS.contentPiece}
+                </span>
+              </div>
+              <textarea
+                id={`ad-edit-${key}`}
+                name={key}
+                value={draft[key]}
+                onChange={(event) =>
+                  handleDraftChange(key, event.target.value)
+                }
+                maxLength={AD_LIMITS.contentPiece}
+                rows={rows}
+                disabled={isRevising}
+                className={`mt-3 resize-y ${INPUT_CLASS}`}
+              />
+            </section>
+          ))}
+        </div>
+
+        {editNotice ? (
+          <div className="mt-4">
+            <Notice
+              tone={editNotice.tone}
+              onDismiss={() => setEditNotice(null)}
+            >
+              {editNotice.message}
+            </Notice>
+          </div>
+        ) : null}
+
+        <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
+          <button
+            type="button"
+            onClick={handleSaveDraft}
+            disabled={!isDirty || isRevising}
+            className={PRIMARY_BUTTON}
+          >
+            Save changes
+          </button>
+          {isDirty ? (
+            <button
+              type="button"
+              onClick={handleDiscardDraft}
+              disabled={isRevising}
+              className={SECONDARY_BUTTON}
+            >
+              Discard changes
+            </button>
+          ) : null}
+        </div>
       </div>
 
-      <div className="mt-5 flex flex-wrap items-center gap-3">
-        <AppLink
-          to={`/projects/${encodeURIComponent(project.id)}/ads/new`}
-          className="inline-flex min-h-12 items-center justify-center rounded-full bg-stone-900 px-6 py-3 text-base font-semibold text-stone-50 transition-colors hover:bg-stone-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
-        >
-          Create another ad
-        </AppLink>
-        <AppLink
-          to={`/projects/${encodeURIComponent(project.id)}`}
-          className="inline-flex min-h-12 items-center justify-center rounded-full border border-stone-300 bg-white px-5 py-3 text-sm font-semibold text-stone-800 transition-colors hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-stone-900"
-        >
+      {draftVoiceoverScript ? (
+        <VoiceoverPanel
+          key={`${ad.id}-${ad.language}`}
+          script={draftVoiceoverScript}
+          language={ad.language}
+          disabled={isRevising}
+          onAudioChange={setVoiceoverBlob}
+        />
+      ) : null}
+
+      <AdMediaStudio
+        ad={ad}
+        profile={profile}
+        voiceoverBlob={voiceoverBlob}
+        disabled={isRevising}
+      />
+
+      <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
+        <AppLink to={projectPath} className={TEXT_LINK}>
           Back to project
+        </AppLink>
+        <AppLink to={`${projectPath}/ads/new`} className={TEXT_LINK}>
+          Start another ad
         </AppLink>
       </div>
     </div>

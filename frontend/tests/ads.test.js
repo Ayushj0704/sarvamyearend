@@ -3,9 +3,12 @@ import assert from 'node:assert/strict'
 
 import {
   buildAdContentBody,
+  buildAdRevisionBody,
   buildIdeasBody,
   parseAdContentResponse,
   parseIdeasResponse,
+  requestAdRevision,
+  requestVideoAd,
   requestVoiceover,
 } from '../src/features/ads/api.js'
 import { ApiError } from '../src/lib/api.js'
@@ -97,6 +100,22 @@ test('buildIdeasBody sends only profile and the latest three ads in API shape', 
   assert.equal(serialized.includes('oldest'), false)
 })
 
+test('buildIdeasBody adds use_idea_notes only when the optional playbook is on', () => {
+  const project = makeProjectWithAds()
+  const off = buildIdeasBody({ project, occasion: 'New Year gifting' })
+  assert.equal('use_idea_notes' in off, false)
+
+  const on = buildIdeasBody({
+    project,
+    occasion: 'New Year gifting',
+    useIdeaNotes: true,
+  })
+  assert.equal(on.use_idea_notes, true)
+  assert.equal(on.occasion, 'New Year gifting')
+  assert.equal(on.profile.business_name, 'Meera Candles')
+  assert.equal(on.recent_ads.length, 3)
+})
+
 test('buildAdContentBody adds the chosen idea without changing the context contract', () => {
   const project = makeProjectWithAds()
   const body = buildAdContentBody({
@@ -113,6 +132,68 @@ test('buildAdContentBody adds the chosen idea without changing the context contr
   assert.equal(body.recent_ads.length, 3)
   assert.equal(body.recent_ads[0].occasion, 'newest')
   assert.equal(Object.keys(body.profile).includes('businessName'), false)
+})
+
+test('buildAdRevisionBody sends the current ad and at most two other recent ads', () => {
+  const project = makeProjectWithAds()
+  const currentAd = project.ads.find((ad) => ad.id === 'ad_second')
+  const body = buildAdRevisionBody({
+    project,
+    ad: currentAd,
+    changeRequest: '  Make the caption shorter.  ',
+  })
+
+  assert.deepEqual(Object.keys(body).sort(), [
+    'change_request',
+    'current_ad',
+    'profile',
+    'recent_ads',
+  ])
+  assert.equal(body.change_request, 'Make the caption shorter.')
+  assert.deepEqual(body.current_ad, {
+    occasion: 'second',
+    idea: { title: 'Idea second', reason: 'Reason second' },
+    content: {
+      instagram_caption: 'Caption second',
+      whatsapp_message: 'Message second',
+      video_script: 'Video second',
+      voiceover_script: 'Voice second',
+    },
+    language: 'hi',
+  })
+  assert.equal(body.recent_ads.length, 2)
+  assert.deepEqual(
+    body.recent_ads.map((ad) => ad.occasion),
+    ['newest', 'third'],
+  )
+  assert.equal(
+    body.recent_ads.some((ad) => ad.occasion === 'second'),
+    false,
+  )
+  assert.equal(body.recent_ads.length + 1 <= 3, true)
+
+  const serialized = JSON.stringify(body)
+  assert.equal(serialized.includes('prj_context'), false)
+  assert.equal(serialized.includes('ad_second'), false)
+  assert.equal(serialized.includes('createdAt'), false)
+  assert.equal(serialized.includes('updatedAt'), false)
+})
+
+test('buildAdRevisionBody keeps an older current ad plus the latest two style ads', () => {
+  const project = makeProjectWithAds()
+  const currentAd = project.ads.find((ad) => ad.id === 'ad_oldest')
+  const body = buildAdRevisionBody({
+    project,
+    ad: currentAd,
+    changeRequest: 'Add a festive greeting.',
+  })
+
+  assert.equal(body.current_ad.occasion, 'oldest')
+  assert.deepEqual(
+    body.recent_ads.map((ad) => ad.occasion),
+    ['newest', 'second'],
+  )
+  assert.equal(body.recent_ads.length + 1, 3)
 })
 
 test('parseIdeasResponse trims and accepts three to five complete ideas', () => {
@@ -217,6 +298,86 @@ test('parseAdContentResponse rejects missing or blank pieces', () => {
   }
 })
 
+test('requestAdRevision makes one API call and parses the revised content', async () => {
+  const originalFetch = globalThis.fetch
+  const calls = []
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options })
+    return new Response(
+      JSON.stringify({
+        instagram_caption: '  Shorter caption  ',
+        whatsapp_message: ' Friendly message ',
+        video_script: ' 1. New scene ',
+        voiceover_script: ' New voiceover ',
+      }),
+      {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      },
+    )
+  }
+
+  try {
+    const project = makeProjectWithAds()
+    const currentAd = project.ads.find((ad) => ad.id === 'ad_second')
+    const revised = await requestAdRevision({
+      project,
+      ad: currentAd,
+      changeRequest: '  Make the caption shorter.  ',
+    })
+
+    assert.deepEqual(revised, {
+      instagramCaption: 'Shorter caption',
+      whatsappMessage: 'Friendly message',
+      videoScript: '1. New scene',
+      voiceoverScript: 'New voiceover',
+    })
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url, '/api/revise-ad')
+    assert.equal(calls[0].options.method, 'POST')
+    const body = JSON.parse(calls[0].options.body)
+    assert.equal(body.change_request, 'Make the caption shorter.')
+    assert.equal(body.current_ad.occasion, 'second')
+    assert.equal(body.recent_ads.length, 2)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('requestAdRevision reports server errors without retrying', async () => {
+  const originalFetch = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls += 1
+    return new Response(
+      JSON.stringify({ detail: 'Sarvam rate limit reached. Please wait a few seconds and try again.' }),
+      {
+        status: 429,
+        headers: { 'content-type': 'application/json' },
+      },
+    )
+  }
+
+  try {
+    const project = makeProjectWithAds()
+    await assert.rejects(
+      () =>
+        requestAdRevision({
+          project,
+          ad: project.ads[0],
+          changeRequest: 'Make it shorter.',
+        }),
+      (error) =>
+        error instanceof ApiError &&
+        error.status === 429 &&
+        error.message.includes('rate limit'),
+    )
+    assert.equal(calls, 1)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test('requestVoiceover returns the audio blob and never retries', async () => {
   const originalFetch = globalThis.fetch
   const calls = []
@@ -241,6 +402,88 @@ test('requestVoiceover returns the audio blob and never retries', async () => {
       script: 'Spoken script.',
       language: 'hi',
     })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('requestVideoAd uploads photo, overlay and optional audio in one POST', async () => {
+  const originalFetch = globalThis.fetch
+  const calls = []
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options })
+    return new Response(new Blob(['mp4-bytes'], { type: 'video/mp4' }), {
+      status: 200,
+      headers: { 'content-type': 'video/mp4' },
+    })
+  }
+
+  try {
+    const photo = new File(['photo-bytes'], 'product.png', { type: 'image/png' })
+    const overlayBlob = new Blob(['overlay-bytes'], { type: 'image/png' })
+    const audioBlob = new Blob(['audio-bytes'], { type: 'audio/wav' })
+    const blob = await requestVideoAd({ photo, overlayBlob, audioBlob })
+
+    assert.equal(blob.size, 9)
+    assert.equal(blob.type, 'video/mp4')
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url, '/api/video-ad')
+    assert.equal(calls[0].options.method, 'POST')
+    const form = calls[0].options.body
+    assert.equal(form instanceof FormData, true)
+    assert.equal(form.get('photo').name, 'product.png')
+    assert.equal(form.get('photo').type, 'image/png')
+    assert.equal(form.get('overlay').name, 'overlay.png')
+    assert.equal(form.get('audio').name, 'voiceover.wav')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('requestVideoAd sends only the photo when optional parts are missing', async () => {
+  const originalFetch = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls += 1
+    return new Response(new Blob(['mp4'], { type: 'video/mp4' }), {
+      status: 200,
+      headers: { 'content-type': 'video/mp4' },
+    })
+  }
+
+  try {
+    await requestVideoAd({
+      photo: new File(['photo'], 'product.jpg', { type: 'image/jpeg' }),
+    })
+    assert.equal(calls, 1)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('requestVideoAd reports server errors without retrying', async () => {
+  const originalFetch = globalThis.fetch
+  let calls = 0
+  globalThis.fetch = async () => {
+    calls += 1
+    return new Response(
+      JSON.stringify({ detail: 'Could not create the video ad from that photo or audio.' }),
+      { status: 422, headers: { 'content-type': 'application/json' } },
+    )
+  }
+
+  try {
+    await assert.rejects(
+      () =>
+        requestVideoAd({
+          photo: new File(['photo'], 'product.png', { type: 'image/png' }),
+        }),
+      (error) =>
+        error instanceof ApiError &&
+        error.status === 422 &&
+        error.message.includes('Could not create the video ad'),
+    )
+    assert.equal(calls, 1)
   } finally {
     globalThis.fetch = originalFetch
   }

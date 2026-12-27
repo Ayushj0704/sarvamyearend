@@ -6,6 +6,7 @@ from fastapi import APIRouter
 
 from ..schemas import (
     AdCopy,
+    AdRevisionRequest,
     ContentRequest,
     GenerateRequest,
     GeneratedAdContent,
@@ -13,7 +14,11 @@ from ..schemas import (
     IdeasResponse,
 )
 from ..services.ad_copy import generate_ad_copy
-from ..services.ad_workshop import generate_ad_content, generate_campaign_ideas
+from ..services.ad_workshop import (
+    generate_ad_content,
+    generate_campaign_ideas,
+    revise_ad_content,
+)
 
 router = APIRouter(prefix="/api", tags=["ads"])
 
@@ -31,3 +36,8 @@ def ideas(request: IdeasRequest) -> IdeasResponse:
 @router.post("/ad-content", response_model=GeneratedAdContent)
 def ad_content(request: ContentRequest) -> GeneratedAdContent:
     return generate_ad_content(request)
+
+
+@router.post("/revise-ad", response_model=GeneratedAdContent)
+def revise_ad(request: AdRevisionRequest) -> GeneratedAdContent:
+    return revise_ad_content(request)

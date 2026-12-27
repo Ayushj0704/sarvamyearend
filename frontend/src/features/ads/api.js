@@ -3,37 +3,75 @@ import { buildPromptContext } from '../projects/model.js'
 
 export const MIN_IDEAS = 3
 export const MAX_IDEAS = 5
+const MAX_REVISION_STYLE_ADS = 2
+
+function toApiProfile(profile) {
+  return {
+    business_name: typeof profile?.businessName === 'string' ? profile.businessName : '',
+    products: typeof profile?.products === 'string' ? profile.products : '',
+    prices: typeof profile?.prices === 'string' ? profile.prices : '',
+    tone: profile?.tone,
+    language: profile?.language,
+  }
+}
+
+function toApiRecentAd(ad) {
+  const idea = ad?.idea ?? {}
+  const content = ad?.content ?? {}
+  return {
+    occasion: typeof ad?.occasion === 'string' ? ad.occasion.trim() : '',
+    idea: {
+      title: typeof idea.title === 'string' ? idea.title.trim() : '',
+      reason: typeof idea.reason === 'string' ? idea.reason.trim() : '',
+    },
+    content: {
+      instagram_caption:
+        typeof content.instagramCaption === 'string'
+          ? content.instagramCaption.trim()
+          : '',
+      whatsapp_message:
+        typeof content.whatsappMessage === 'string'
+          ? content.whatsappMessage.trim()
+          : '',
+      video_script:
+        typeof content.videoScript === 'string'
+          ? content.videoScript.trim()
+          : '',
+      voiceover_script:
+        typeof content.voiceoverScript === 'string'
+          ? content.voiceoverScript.trim()
+          : '',
+    },
+    language: ad?.language,
+  }
+}
+
+function sameApiAd(left, right) {
+  return (
+    left.occasion === right.occasion &&
+    left.idea.title === right.idea.title &&
+    left.idea.reason === right.idea.reason &&
+    left.content.instagram_caption === right.content.instagram_caption &&
+    left.content.whatsapp_message === right.content.whatsapp_message &&
+    left.content.video_script === right.content.video_script &&
+    left.content.voiceover_script === right.content.voiceover_script &&
+    left.language === right.language
+  )
+}
 
 export function buildAdRequestBody(project, occasion) {
   const { profile, recentAds } = buildPromptContext(project)
   return {
     occasion: typeof occasion === 'string' ? occasion.trim() : '',
-    profile: {
-      business_name: profile.businessName,
-      products: profile.products,
-      prices: profile.prices,
-      tone: profile.tone,
-      language: profile.language,
-    },
-    recent_ads: recentAds.map((ad) => ({
-      occasion: ad.occasion,
-      idea: {
-        title: ad.idea.title,
-        reason: ad.idea.reason,
-      },
-      content: {
-        instagram_caption: ad.content.instagramCaption,
-        whatsapp_message: ad.content.whatsappMessage,
-        video_script: ad.content.videoScript,
-        voiceover_script: ad.content.voiceoverScript,
-      },
-      language: ad.language,
-    })),
+    profile: toApiProfile(profile),
+    recent_ads: recentAds.map(toApiRecentAd),
   }
 }
 
-export function buildIdeasBody({ project, occasion }) {
-  return buildAdRequestBody(project, occasion)
+export function buildIdeasBody({ project, occasion, useIdeaNotes = false }) {
+  const body = buildAdRequestBody(project, occasion)
+  if (useIdeaNotes) body.use_idea_notes = true
+  return body
 }
 
 export function buildAdContentBody({ project, occasion, idea }) {
@@ -44,6 +82,22 @@ export function buildAdContentBody({ project, occasion, idea }) {
       title: typeof idea?.title === 'string' ? idea.title.trim() : '',
       reason: typeof idea?.reason === 'string' ? idea.reason.trim() : '',
     },
+  }
+}
+
+export function buildAdRevisionBody({ project, ad, changeRequest }) {
+  const { profile, recentAds } = buildPromptContext(project)
+  const currentAd = toApiRecentAd(ad)
+  const styleAds = recentAds
+    .map(toApiRecentAd)
+    .filter((item) => !sameApiAd(item, currentAd))
+    .slice(0, MAX_REVISION_STYLE_ADS)
+  return {
+    profile: toApiProfile(profile),
+    current_ad: currentAd,
+    recent_ads: styleAds,
+    change_request:
+      typeof changeRequest === 'string' ? changeRequest.trim() : '',
   }
 }
 
@@ -109,10 +163,15 @@ export function parseAdContentResponse(data) {
   return content
 }
 
-export async function requestIdeas({ project, occasion, signal }) {
+export async function requestIdeas({
+  project,
+  occasion,
+  useIdeaNotes = false,
+  signal,
+}) {
   const data = await apiRequest('/api/ideas', {
     method: 'POST',
-    body: buildIdeasBody({ project, occasion }),
+    body: buildIdeasBody({ project, occasion, useIdeaNotes }),
     signal,
   })
   return parseIdeasResponse(data)
@@ -122,6 +181,20 @@ export async function requestAdContent({ project, occasion, idea, signal }) {
   const data = await apiRequest('/api/ad-content', {
     method: 'POST',
     body: buildAdContentBody({ project, occasion, idea }),
+    signal,
+  })
+  return parseAdContentResponse(data)
+}
+
+export async function requestAdRevision({
+  project,
+  ad,
+  changeRequest,
+  signal,
+}) {
+  const data = await apiRequest('/api/revise-ad', {
+    method: 'POST',
+    body: buildAdRevisionBody({ project, ad, changeRequest }),
     signal,
   })
   return parseAdContentResponse(data)
@@ -147,6 +220,42 @@ export async function requestVoiceover({ script, language, signal }) {
       'Sarvam returned empty audio. Please try again.',
       502,
     )
+  }
+  return blob
+}
+
+export async function requestVideoAd({
+  photo,
+  overlayBlob,
+  audioBlob,
+  signal,
+} = {}) {
+  if (!photo) {
+    throw new ApiError('Choose a product photo first.', 400)
+  }
+  const formData = new FormData()
+  formData.append('photo', photo, photo.name || 'product-photo.jpg')
+  if (overlayBlob) {
+    formData.append('overlay', overlayBlob, 'overlay.png')
+  }
+  if (audioBlob) {
+    formData.append('audio', audioBlob, 'voiceover.wav')
+  }
+
+  const response = await apiRequest('/api/video-ad', {
+    method: 'POST',
+    body: formData,
+    signal,
+  })
+  if (!response || typeof response.blob !== 'function') {
+    throw new ApiError(
+      'The video came back in an unexpected format. Please try again.',
+      502,
+    )
+  }
+  const blob = await response.blob()
+  if (!blob || blob.size === 0) {
+    throw new ApiError('The video came back empty. Please try again.', 502)
   }
   return blob
 }

@@ -56,10 +56,24 @@ References for mood: https://duo-studio.co/ , https://lainagency.com/ , https://
 - Do one step at a time, say how to test it, then stop so I can commit.
 
 ## 9. Build order and timeline
- (a) deploy what exists, (b) projects and saved profile.
- (c) occasion, 3 ideas, chosen content, (d) history, (e) change requests.
- (f) image ad, (g) video ad, (h) share, (i) landing page and UI polish, redeploy.
- testing, README, demo video, submission.
+a. Set up a clean React and FastAPI structure, 
+b. Define the data: project profile and saved ads.
+c. Build project creation and the saved profile.
+d. Build occasion → 3-5 ideas → chosen ad, in plain text.
+e. Save each finalised ad to history.
+f. Bring over voice input and voiceover from the old code.
+g. Test Hindi and English, then redeploy.
+
+h. Add change requests.
+i. Add the image ad , Video ad.and sharing.
+
+j. Design the UI and  landing page, heavier scroll effects.
+
+l. More languages,  and RAG.
+
+
+
+m. README, demo video and submission
 AI image or video generation, direct Canva integration, direct social posting,
 accounts and sync, brand voice from uploaded ads.
 Optional only if everything works: simple RAG over 30 to 50 idea notes in a JSON file,
