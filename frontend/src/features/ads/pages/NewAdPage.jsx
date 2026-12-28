@@ -745,8 +745,8 @@ function NewAdPage({ project, store, onSaveStore }) {
             <h2 className="ui-kicker">Save this ad</h2>
             <p className="mt-2 text-base leading-relaxed text-ink-soft">
               Save it to {profile.businessName}&apos;s history to reopen or
-              duplicate it later. Then open the saved ad to add a product photo
-              for an image ad and video ad.
+              duplicate it later. Next, add a product photo to create an image
+              ad, video ad, and complete post you can share.
             </p>
 
             {saveResult.error ? (
@@ -764,6 +764,12 @@ function NewAdPage({ project, store, onSaveStore }) {
                   <AppLink
                     to={`/projects/${encodeURIComponent(project.id)}/ads/${encodeURIComponent(saveResult.adId)}`}
                     className={PRIMARY_BUTTON}
+                  >
+                    Add photo and video
+                  </AppLink>
+                  <AppLink
+                    to={`/projects/${encodeURIComponent(project.id)}/ads/${encodeURIComponent(saveResult.adId)}`}
+                    className={SECONDARY_BUTTON}
                   >
                     Open saved ad
                   </AppLink>

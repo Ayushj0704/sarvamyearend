@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import Notice from '../../components/Notice.jsx'
 import Spinner from '../../components/Spinner.jsx'
 import { ApiError } from '../../lib/api.js'
-import { downloadBlob, shareOrDownload } from '../../lib/share.js'
+import {
+  canShareFile,
+  copyTextToClipboard,
+  downloadBlob,
+  shareOrDownload,
+} from '../../lib/share.js'
 import { requestVideoAd } from './api.js'
 import {
   IMAGE_AD_TEMPLATES,
@@ -10,10 +15,30 @@ import {
   drawImageAd,
   drawVideoOverlay,
   imageAdFilename,
+  optimizePhotoForUpload,
   validatePhotoFile,
   videoAdFilename,
   waitForFonts,
 } from './media.js'
+import {
+  MEDIA_KINDS,
+  deleteStoredMedia,
+  getStoredMedia,
+  putStoredMedia,
+} from './mediaStore.js'
+import {
+  CAPTION_LIMIT,
+  HANDLE_LIMIT,
+  buildCanvaLink,
+  buildCompletePostText,
+  buildWhatsAppShareUrl,
+  buildXShareUrl,
+  getFinalPost,
+  getSocialHandles,
+  removeFinalPost,
+  saveFinalPost,
+  saveSocialHandles,
+} from './postStore.js'
 
 const PRIMARY_BUTTON =
   'ui-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50'
@@ -24,61 +49,270 @@ const SECONDARY_BUTTON =
 const TEXT_BUTTON =
   'ui-quiet-link rounded-lg text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50'
 
-function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
+const INPUT_CLASS =
+  'ui-input w-full rounded-xl border border-ink/15 bg-white px-3.5 py-3 text-base leading-relaxed text-ink shadow-sm transition-colors placeholder:text-ink-soft/60 focus:border-cobalt focus:ring-2 focus:ring-cobalt/15 focus:outline-none disabled:bg-paper-deep/60 disabled:text-ink-soft/80'
+
+const HANDLE_FIELDS = [
+  {
+    key: 'instagram',
+    label: 'Instagram handle',
+    placeholder: '@yourbrand',
+  },
+  {
+    key: 'whatsapp',
+    label: 'WhatsApp number',
+    placeholder: '+91 98765 43210',
+    inputMode: 'tel',
+  },
+  {
+    key: 'x',
+    label: 'X handle',
+    placeholder: '@yourbrand',
+  },
+  {
+    key: 'facebook',
+    label: 'Facebook page',
+    placeholder: '@yourbrand',
+  },
+]
+
+const SOCIAL_SITES = {
+  instagram: 'https://www.instagram.com/',
+  facebook: 'https://www.facebook.com/',
+}
+
+const PLATFORM_LABELS = {
+  instagram: 'Instagram',
+  facebook: 'Facebook',
+}
+
+function defaultPostCaption(ad) {
+  const content = ad?.content ?? {}
+  const candidates = [
+    content.instagramCaption,
+    content.whatsappMessage,
+    content.videoScript,
+  ]
+  for (const value of candidates) {
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return ''
+}
+
+function makeTempUrl(blob) {
+  if (!blob || typeof URL?.createObjectURL !== 'function') return ''
+  try {
+    return URL.createObjectURL(blob)
+  } catch {
+    return ''
+  }
+}
+
+function revokeTempUrl(url) {
+  if (!url) return
+  try {
+    if (typeof URL?.revokeObjectURL === 'function') URL.revokeObjectURL(url)
+  } catch {
+    // The temporary URL is already gone.
+  }
+}
+
+function loadImageElement(url) {
+  return new Promise((resolve) => {
+    const image = new Image()
+    image.onload = () => resolve(image)
+    image.onerror = () => resolve(null)
+    image.src = url
+  })
+}
+
+function openExternalUrl(url) {
+  try {
+    if (typeof window === 'undefined' || typeof window.open !== 'function') {
+      return false
+    }
+    window.open(url, '_blank', 'noopener,noreferrer')
+    return true
+  } catch {
+    return false
+  }
+}
+
+function fileForShare(blob, filename) {
+  if (!blob || typeof File !== 'function') return null
+  try {
+    return new File([blob], filename, {
+      type: blob.type || 'application/octet-stream',
+    })
+  } catch {
+    return null
+  }
+}
+
+function scrollToCompletePost() {
+  if (typeof document === 'undefined') return
+  const node = document.getElementById('complete-post')
+  if (!node || typeof node.scrollIntoView !== 'function') return
+  let reduceMotion = false
+  try {
+    reduceMotion = Boolean(
+      typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+    )
+  } catch {
+    reduceMotion = false
+  }
+  node.scrollIntoView({
+    behavior: reduceMotion ? 'auto' : 'smooth',
+    block: 'start',
+  })
+}
+
+function AdMediaStudio({
+  projectId,
+  ad,
+  profile,
+  voiceoverBlob,
+  disabled = false,
+}) {
   const [photo, setPhoto] = useState(null)
   const [photoError, setPhotoError] = useState('')
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const [storageNotice, setStorageNotice] = useState('')
+  const [restoringMedia, setRestoringMedia] = useState(Boolean(projectId))
   const [templateId, setTemplateId] = useState(IMAGE_AD_TEMPLATES[0].id)
   const [imageReady, setImageReady] = useState(false)
   const [imageError, setImageError] = useState('')
   const [imageBusy, setImageBusy] = useState(false)
   const [imageNotice, setImageNotice] = useState(null)
   const [audioChoice, setAudioChoice] = useState({ blob: null, include: false })
-  const includeVoiceover = voiceoverBlob
-    ? audioChoice.blob === voiceoverBlob
-      ? audioChoice.include
-      : true
-    : false
   const [video, setVideo] = useState({
     status: 'idle',
     url: '',
     blob: null,
     error: '',
+    restored: false,
+    includedVoiceover: false,
   })
   const [videoBusy, setVideoBusy] = useState(false)
   const [videoNotice, setVideoNotice] = useState(null)
+
+  const [socialHandles, setSocialHandles] = useState(() =>
+    getSocialHandles(projectId),
+  )
+  const [postCaption, setPostCaption] = useState(() => defaultPostCaption(ad))
+  const postCaptionRef = useRef(defaultPostCaption(ad))
+  const [finalizedPost, setFinalizedPost] = useState(null)
+  const finalizedPostRef = useRef(null)
+  const [finalImageBlob, setFinalImageBlob] = useState(null)
+  const [finalImageUrl, setFinalImageUrl] = useState('')
+  const [postNotice, setPostNotice] = useState(null)
+  const [postBusy, setPostBusy] = useState(false)
 
   const mountedRef = useRef(true)
   const fileInputRef = useRef(null)
   const imageCanvasRef = useRef(null)
   const photoUrlRef = useRef('')
   const videoUrlRef = useRef('')
+  const finalImageUrlRef = useRef('')
   const photoLoadTokenRef = useRef(0)
   const videoAbortRef = useRef(null)
+  const initialAdUpdatedAtRef = useRef(ad?.updatedAt)
+  const previousAdVersionRef = useRef(ad?.updatedAt)
+  const previousVoiceoverRef = useRef(voiceoverBlob)
 
   const imageFilename = imageAdFilename(ad, templateId)
   const videoFilename = videoAdFilename(ad)
+  const includeVoiceover = voiceoverBlob
+    ? audioChoice.blob === voiceoverBlob
+      ? audioChoice.include
+      : video.status === 'ready'
+        ? Boolean(video.includedVoiceover)
+        : true
+    : false
+  const completePostText = buildCompletePostText({
+    caption: postCaption,
+    handles: socialHandles,
+  })
+  const finalizedTemplate = finalizedPost?.templateId
+    ? IMAGE_AD_TEMPLATES.find((item) => item.id === finalizedPost.templateId)
+    : null
+  const finalizedTemplateChanged =
+    finalizedPost?.format === 'image' &&
+    Boolean(finalizedPost.templateId) &&
+    finalizedPost.templateId !== templateId
 
   function releasePhotoUrl() {
     if (photoUrlRef.current) {
-      if (typeof URL.revokeObjectURL === 'function') {
-        URL.revokeObjectURL(photoUrlRef.current)
-      }
+      revokeTempUrl(photoUrlRef.current)
       photoUrlRef.current = ''
     }
   }
 
   function releaseVideoUrl() {
     if (videoUrlRef.current) {
-      if (typeof URL.revokeObjectURL === 'function') {
-        URL.revokeObjectURL(videoUrlRef.current)
-      }
+      revokeTempUrl(videoUrlRef.current)
       videoUrlRef.current = ''
     }
   }
 
-  function clearVideoState() {
+  function releaseFinalImageUrl() {
+    if (finalImageUrlRef.current) {
+      revokeTempUrl(finalImageUrlRef.current)
+      finalImageUrlRef.current = ''
+    }
+  }
+
+  function clearFinalizedPostState() {
+    finalizedPostRef.current = null
+    setFinalizedPost(null)
+    releaseFinalImageUrl()
+    setFinalImageUrl('')
+    setFinalImageBlob(null)
+    setPostNotice(null)
+    if (projectId && ad?.id) {
+      deleteStoredMedia(projectId, ad.id, MEDIA_KINDS.finalImage)
+      removeFinalPost(projectId, ad.id)
+    }
+  }
+
+  function resetFinalizedPost({ resetCaption = false } = {}) {
+    clearFinalizedPostState()
+    if (resetCaption) {
+      const nextCaption = defaultPostCaption(ad)
+      postCaptionRef.current = nextCaption
+      setPostCaption(nextCaption)
+    }
+  }
+
+  function invalidateVideo() {
+    videoAbortRef.current?.abort()
+    videoAbortRef.current = null
     releaseVideoUrl()
-    setVideo({ status: 'idle', url: '', blob: null, error: '' })
+    setVideoBusy(false)
+    setVideoNotice(null)
+    setVideo({
+      status: 'idle',
+      url: '',
+      blob: null,
+      error: '',
+      restored: false,
+      includedVoiceover: false,
+    })
+    if (projectId && ad?.id) {
+      deleteStoredMedia(projectId, ad.id, MEDIA_KINDS.video)
+    }
+    if (finalizedPostRef.current?.format === 'video') {
+      clearFinalizedPostState()
+    }
+  }
+
+  function currentCompletePostText() {
+    return buildCompletePostText({
+      caption: postCaptionRef.current,
+      handles: socialHandles,
+    })
   }
 
   useEffect(() => {
@@ -89,19 +323,199 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
       videoAbortRef.current?.abort()
       releasePhotoUrl()
       releaseVideoUrl()
+      releaseFinalImageUrl()
     }
   }, [])
 
-  // A generated video belongs to one photo, one saved ad version and one audio choice.
+  // Restore photo, video and finalized post details from this browser.
   useEffect(() => {
-    videoAbortRef.current?.abort()
-    videoAbortRef.current = null
-    if (mountedRef.current) {
-      setVideoBusy(false)
-      setVideoNotice(null)
-      clearVideoState()
+    let cancelled = false
+    const tokenAtStart = photoLoadTokenRef.current
+    const initialAdUpdatedAt = initialAdUpdatedAtRef.current
+
+    async function restoreMedia() {
+      if (!projectId || !ad?.id) {
+        if (!cancelled && mountedRef.current) setRestoringMedia(false)
+        return
+      }
+
+      try {
+        let photoEntry = null
+        let videoEntry = null
+        let finalImageEntry = null
+        try {
+          ;[photoEntry, videoEntry, finalImageEntry] = await Promise.all([
+            getStoredMedia(projectId, ad.id, MEDIA_KINDS.photo),
+            getStoredMedia(projectId, ad.id, MEDIA_KINDS.video),
+            getStoredMedia(projectId, ad.id, MEDIA_KINDS.finalImage),
+          ])
+        } catch {
+          photoEntry = null
+          videoEntry = null
+          finalImageEntry = null
+        }
+        if (cancelled || !mountedRef.current) return
+
+        if (photoEntry?.blob && photoLoadTokenRef.current === tokenAtStart) {
+          const previewUrl = makeTempUrl(photoEntry.blob)
+          if (previewUrl) {
+            const image = await loadImageElement(previewUrl)
+            if (cancelled || !mountedRef.current) {
+              revokeTempUrl(previewUrl)
+              return
+            }
+            if (photoLoadTokenRef.current === tokenAtStart) {
+              if (!image || !image.naturalWidth || !image.naturalHeight) {
+                revokeTempUrl(previewUrl)
+                deleteStoredMedia(projectId, ad.id, MEDIA_KINDS.photo)
+              } else {
+                releasePhotoUrl()
+                photoUrlRef.current = previewUrl
+                const meta = photoEntry.meta || {}
+                let uploadFile = photoEntry.blob
+                if (typeof File === 'function') {
+                  try {
+                    uploadFile = new File(
+                      [photoEntry.blob],
+                      meta.uploadName ||
+                        photoEntry.name ||
+                        'product-photo.jpg',
+                      {
+                        type:
+                          photoEntry.blob.type ||
+                          photoEntry.type ||
+                          'image/jpeg',
+                      },
+                    )
+                  } catch {
+                    uploadFile = photoEntry.blob
+                  }
+                }
+                setPhoto({
+                  file: uploadFile,
+                  image,
+                  previewUrl,
+                  name: meta.name || photoEntry.name || 'Saved photo',
+                  optimized: Boolean(meta.optimized),
+                  width: image.naturalWidth,
+                  height: image.naturalHeight,
+                  restored: true,
+                })
+              }
+            } else {
+              revokeTempUrl(previewUrl)
+            }
+          }
+        }
+
+        let restoredVideo = false
+        if (videoEntry?.blob) {
+          const meta = videoEntry.meta || {}
+          const matchesVersion =
+            !meta.adUpdatedAt ||
+            !initialAdUpdatedAt ||
+            meta.adUpdatedAt === initialAdUpdatedAt
+          if (matchesVersion) {
+            const url = makeTempUrl(videoEntry.blob)
+            if (url) {
+              releaseVideoUrl()
+              videoUrlRef.current = url
+              setVideo({
+                status: 'ready',
+                url,
+                blob: videoEntry.blob,
+                error: '',
+                restored: true,
+                includedVoiceover: Boolean(meta.includedVoiceover),
+              })
+              restoredVideo = true
+            }
+          } else {
+            deleteStoredMedia(projectId, ad.id, MEDIA_KINDS.video)
+          }
+        }
+
+        const savedFinal = getFinalPost(projectId, ad.id)
+        if (savedFinal) {
+          const matchesVersion =
+            !savedFinal.adUpdatedAt ||
+            !initialAdUpdatedAt ||
+            savedFinal.adUpdatedAt === initialAdUpdatedAt
+          const hasMedia =
+            savedFinal.format === 'video'
+              ? restoredVideo
+              : Boolean(finalImageEntry?.blob)
+          if (matchesVersion && hasMedia) {
+            finalizedPostRef.current = savedFinal
+            setFinalizedPost(savedFinal)
+            if (savedFinal.caption) {
+              postCaptionRef.current = savedFinal.caption
+              setPostCaption(savedFinal.caption)
+            }
+            if (
+              savedFinal.format === 'image' &&
+              savedFinal.templateId &&
+              IMAGE_AD_TEMPLATES.some(
+                (item) => item.id === savedFinal.templateId,
+              )
+            ) {
+              setTemplateId(savedFinal.templateId)
+            }
+            if (savedFinal.format === 'image' && finalImageEntry?.blob) {
+              const url = makeTempUrl(finalImageEntry.blob)
+              releaseFinalImageUrl()
+              finalImageUrlRef.current = url
+              setFinalImageUrl(url)
+              setFinalImageBlob(finalImageEntry.blob)
+            }
+          } else {
+            removeFinalPost(projectId, ad.id)
+            deleteStoredMedia(projectId, ad.id, MEDIA_KINDS.finalImage)
+          }
+        } else if (finalImageEntry?.blob) {
+          deleteStoredMedia(projectId, ad.id, MEDIA_KINDS.finalImage)
+        }
+      } finally {
+        if (!cancelled && mountedRef.current) setRestoringMedia(false)
+      }
     }
-  }, [photo, ad?.updatedAt, includeVoiceover, voiceoverBlob])
+
+    restoreMedia()
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, ad?.id])
+
+  // A saved ad text change belongs to a new ad version. Old media is cleared.
+  useEffect(() => {
+    const nextVersion = ad?.updatedAt
+    if (previousAdVersionRef.current === nextVersion) return
+    previousAdVersionRef.current = nextVersion
+    if (!mountedRef.current) return
+    invalidateVideo()
+    resetFinalizedPost({ resetCaption: true })
+  }, [ad?.updatedAt])
+
+  // Keep the voiceover checkbox in sync without deleting restored video.
+  useEffect(() => {
+    const previous = previousVoiceoverRef.current
+    if (previous === voiceoverBlob) return
+    previousVoiceoverRef.current = voiceoverBlob
+    if (!mountedRef.current) return
+    if (previous && (!voiceoverBlob || previous !== voiceoverBlob)) {
+      invalidateVideo()
+      return
+    }
+    if (!previous && voiceoverBlob) {
+      setAudioChoice({
+        blob: voiceoverBlob,
+        include:
+          video.status === 'ready'
+            ? Boolean(video.includedVoiceover)
+            : true,
+      })
+    }
+  }, [voiceoverBlob])
 
   useEffect(() => {
     if (!photo?.image || !imageCanvasRef.current) {
@@ -139,12 +553,13 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
     fileInputRef.current?.click()
   }
 
-  function handlePhotoChange(event) {
+  async function handlePhotoChange(event) {
     const file = event.target.files?.[0]
     event.target.value = ''
     setPhotoError('')
     setImageNotice(null)
     setVideoNotice(null)
+    setStorageNotice('')
     if (!file || disabled) return
 
     const validationError = validatePhotoFile(file)
@@ -155,28 +570,78 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
 
     const token = photoLoadTokenRef.current + 1
     photoLoadTokenRef.current = token
-    const url = URL.createObjectURL(file)
-    const nextImage = new Image()
-    nextImage.onload = () => {
+    setPhotoBusy(true)
+    let originalUrl = ''
+    try {
+      originalUrl = makeTempUrl(file)
+      if (!originalUrl) {
+        setPhotoError(
+          'Photo preview is not supported in this browser. Try a newer browser.',
+        )
+        return
+      }
+      const nextImage = await loadImageElement(originalUrl)
       if (!mountedRef.current || photoLoadTokenRef.current !== token) {
-        URL.revokeObjectURL(url)
+        revokeTempUrl(originalUrl)
         return
       }
-      if (!nextImage.naturalWidth || !nextImage.naturalHeight) {
-        URL.revokeObjectURL(url)
-        setPhotoError('Could not read that photo. Choose another JPG, PNG or WebP image.')
+      if (!nextImage || !nextImage.naturalWidth || !nextImage.naturalHeight) {
+        revokeTempUrl(originalUrl)
+        setPhotoError(
+          'Could not read that photo. Choose another JPG, PNG or WebP image.',
+        )
         return
       }
+
+      const optimized = await optimizePhotoForUpload(file, nextImage)
+      if (!mountedRef.current || photoLoadTokenRef.current !== token) {
+        revokeTempUrl(originalUrl)
+        return
+      }
+
       releasePhotoUrl()
-      photoUrlRef.current = url
-      setPhoto({ file, image: nextImage })
+      photoUrlRef.current = originalUrl
+      setPhoto({
+        file: optimized.file,
+        image: nextImage,
+        previewUrl: originalUrl,
+        name: file.name || 'product-photo',
+        optimized: optimized.optimized,
+        width: optimized.width,
+        height: optimized.height,
+        restored: false,
+      })
+      invalidateVideo()
+      resetFinalizedPost({ resetCaption: false })
+
+      if (projectId && ad?.id) {
+        const blob = optimized.blob || file
+        const saved = await putStoredMedia(
+          projectId,
+          ad.id,
+          MEDIA_KINDS.photo,
+          blob,
+          {
+            name: file.name || 'product-photo',
+            uploadName: optimized.file?.name || file.name || 'product-photo.jpg',
+            optimized: optimized.optimized,
+            type: blob.type || file.type || 'image/jpeg',
+          },
+        )
+        if (mountedRef.current && !saved) {
+          setStorageNotice(
+            "Your photo is ready now, but this browser couldn't save it for later. It will be cleared when you leave this page.",
+          )
+        }
+      }
+    } catch {
+      revokeTempUrl(originalUrl)
+      if (mountedRef.current && photoLoadTokenRef.current === token) {
+        setPhotoError('Could not read that photo. Choose another image.')
+      }
+    } finally {
+      if (mountedRef.current) setPhotoBusy(false)
     }
-    nextImage.onerror = () => {
-      URL.revokeObjectURL(url)
-      if (!mountedRef.current || photoLoadTokenRef.current !== token) return
-      setPhotoError('Could not read that photo. Choose another JPG, PNG or WebP image.')
-    }
-    nextImage.src = url
   }
 
   function handleRemovePhoto() {
@@ -188,6 +653,12 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
     setImageError('')
     setImageNotice(null)
     setVideoNotice(null)
+    setStorageNotice('')
+    invalidateVideo()
+    resetFinalizedPost({ resetCaption: false })
+    if (projectId && ad?.id) {
+      deleteStoredMedia(projectId, ad.id, MEDIA_KINDS.photo)
+    }
     if (fileInputRef.current) fileInputRef.current.value = ''
   }
 
@@ -265,6 +736,123 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
     }
   }
 
+  async function handleOpenImageInCanva() {
+    if (disabled || imageBusy || !photo) return
+    const opened = openExternalUrl(buildCanvaLink('image'))
+    setImageBusy(true)
+    setImageNotice(null)
+    try {
+      const blob = await drawCurrentImage()
+      if (!mountedRef.current) return
+      const downloaded = downloadBlob(blob, imageFilename)
+      const copied = await copyTextToClipboard(currentCompletePostText())
+      if (!mountedRef.current) return
+      if (!downloaded) {
+        setImageNotice({
+          tone: 'error',
+          message: opened
+            ? 'Opened Canva, but the image could not be downloaded. Use Download PNG and upload it in Canva.'
+            : 'Could not download the image or open Canva. Allow pop-ups for AutoAd and try again.',
+        })
+        return
+      }
+      if (!opened) {
+        setImageNotice({
+          tone: 'error',
+          message:
+            'Your image was downloaded and the post text was copied, but Canva could not open in a new tab. Allow pop-ups for AutoAd, then visit canva.com/create.',
+        })
+        return
+      }
+      setImageNotice({
+        tone: 'info',
+        message: copied
+          ? 'Opened Canva in a new tab. Your image was downloaded and the post text was copied. Upload the image or paste it into a Canva design.'
+          : 'Opened Canva in a new tab. Your image was downloaded. Upload it into a Canva design to edit.',
+      })
+    } catch (caught) {
+      setImageNotice({
+        tone: 'error',
+        message:
+          caught instanceof Error
+            ? caught.message
+            : 'Could not prepare the image for Canva. Please try again.',
+      })
+    } finally {
+      if (mountedRef.current) setImageBusy(false)
+    }
+  }
+
+  async function handleFinalizeImage() {
+    if (disabled || imageBusy || !photo || !imageReady) return
+    setImageBusy(true)
+    setImageNotice(null)
+    setPostNotice(null)
+    try {
+      const blob = await drawCurrentImage()
+      if (!mountedRef.current) return
+      const caption = postCaptionRef.current.trim()
+        ? postCaptionRef.current
+        : defaultPostCaption(ad)
+      if (caption !== postCaptionRef.current) {
+        postCaptionRef.current = caption
+        setPostCaption(caption)
+      }
+      const templateName =
+        IMAGE_AD_TEMPLATES.find((item) => item.id === templateId)?.name || ''
+      const meta = {
+        format: 'image',
+        templateId,
+        caption,
+        finalizedAt: new Date().toISOString(),
+        adUpdatedAt: typeof ad?.updatedAt === 'string' ? ad.updatedAt : '',
+      }
+      const url = makeTempUrl(blob)
+      releaseFinalImageUrl()
+      finalImageUrlRef.current = url
+      setFinalImageUrl(url)
+      setFinalImageBlob(blob)
+      finalizedPostRef.current = meta
+      setFinalizedPost(meta)
+
+      let saveMessage = ''
+      if (projectId && ad?.id) {
+        const [stored, savedMeta] = await Promise.all([
+          putStoredMedia(projectId, ad.id, MEDIA_KINDS.finalImage, blob, {
+            templateId,
+            templateName,
+            name: imageFilename,
+          }),
+          Promise.resolve(saveFinalPost(projectId, ad.id, meta)),
+        ])
+        if (!stored || !savedMeta.ok) {
+          saveMessage =
+            savedMeta.message ||
+            'Image finalized for this visit, but this browser could not save it for later.'
+        }
+      }
+      if (!mountedRef.current) return
+      setImageNotice({
+        tone: 'info',
+        message: 'Image finalized. Complete your post below.',
+      })
+      if (saveMessage) {
+        setPostNotice({ tone: 'warning', message: saveMessage })
+      }
+      scrollToCompletePost()
+    } catch (caught) {
+      setImageNotice({
+        tone: 'error',
+        message:
+          caught instanceof Error
+            ? caught.message
+            : 'Could not finalize the image. Please try again.',
+      })
+    } finally {
+      if (mountedRef.current) setImageBusy(false)
+    }
+  }
+
   async function drawOverlayBlob() {
     const canvas = document.createElement('canvas')
     drawVideoOverlay(canvas, {
@@ -277,9 +865,9 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
 
   async function handleCreateVideo() {
     if (disabled || videoBusy || !photo?.file) return
+    invalidateVideo()
     setVideoBusy(true)
     setVideoNotice(null)
-    clearVideoState()
     const controller = new AbortController()
     videoAbortRef.current = controller
 
@@ -295,10 +883,47 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
         signal: controller.signal,
       })
       if (!mountedRef.current || controller.signal.aborted) return
-      const url = URL.createObjectURL(blob)
+      const url = makeTempUrl(blob)
+      if (!url) {
+        setVideo({
+          status: 'error',
+          url: '',
+          blob: null,
+          error: 'Video preview is not supported in this browser.',
+          restored: false,
+          includedVoiceover: false,
+        })
+        return
+      }
       releaseVideoUrl()
       videoUrlRef.current = url
-      setVideo({ status: 'ready', url, blob, error: '' })
+      setVideo({
+        status: 'ready',
+        url,
+        blob,
+        error: '',
+        restored: false,
+        includedVoiceover: Boolean(audioBlob),
+      })
+      if (projectId && ad?.id) {
+        const saved = await putStoredMedia(
+          projectId,
+          ad.id,
+          MEDIA_KINDS.video,
+          blob,
+          {
+            adUpdatedAt:
+              typeof ad?.updatedAt === 'string' ? ad.updatedAt : '',
+            includedVoiceover: Boolean(audioBlob),
+            name: videoFilename,
+          },
+        )
+        if (mountedRef.current && !saved) {
+          setStorageNotice(
+            "Your video is ready now, but this browser couldn't save it for later. Download it if you want to keep it.",
+          )
+        }
+      }
     } catch (caught) {
       if (!mountedRef.current || caught?.name === 'AbortError') return
       setVideo({
@@ -309,6 +934,8 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
           caught instanceof ApiError
             ? caught.message
             : 'Could not create the video ad right now. Please try again.',
+        restored: false,
+        includedVoiceover: false,
       })
     } finally {
       if (videoAbortRef.current === controller) videoAbortRef.current = null
@@ -347,6 +974,346 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
     }
   }
 
+  async function handleOpenVideoInCanva() {
+    if (!video.blob || videoBusy) return
+    const opened = openExternalUrl(buildCanvaLink('video'))
+    setVideoNotice(null)
+    const downloaded = downloadBlob(video.blob, videoFilename)
+    const copied = await copyTextToClipboard(currentCompletePostText())
+    if (!downloaded) {
+      setVideoNotice({
+        tone: 'error',
+        message: opened
+          ? 'Opened Canva, but the video could not be downloaded. Use Download MP4 and upload it in Canva.'
+          : 'Could not download the video or open Canva. Allow pop-ups for AutoAd and try again.',
+      })
+      return
+    }
+    if (!opened) {
+      setVideoNotice({
+        tone: 'error',
+        message:
+          'Your video was downloaded and the post text was copied, but Canva could not open in a new tab. Allow pop-ups for AutoAd, then visit canva.com/create/videos.',
+      })
+      return
+    }
+    setVideoNotice({
+      tone: 'info',
+      message: copied
+        ? 'Opened Canva in a new tab. Your video was downloaded and the post text was copied. Upload the video into a Canva video design to edit.'
+        : 'Opened Canva in a new tab. Your video was downloaded. Upload it into a Canva video design to edit.',
+    })
+  }
+
+  function handleFinalizeVideo() {
+    if (disabled || videoBusy || !video.blob) return
+    const caption = postCaptionRef.current.trim()
+      ? postCaptionRef.current
+      : defaultPostCaption(ad)
+    if (caption !== postCaptionRef.current) {
+      postCaptionRef.current = caption
+      setPostCaption(caption)
+    }
+    const meta = {
+      format: 'video',
+      templateId: '',
+      caption,
+      finalizedAt: new Date().toISOString(),
+      adUpdatedAt: typeof ad?.updatedAt === 'string' ? ad.updatedAt : '',
+    }
+    releaseFinalImageUrl()
+    setFinalImageUrl('')
+    setFinalImageBlob(null)
+    if (projectId && ad?.id) {
+      deleteStoredMedia(projectId, ad.id, MEDIA_KINDS.finalImage)
+    }
+    finalizedPostRef.current = meta
+    setFinalizedPost(meta)
+    setPostNotice(null)
+    setVideoNotice({
+      tone: 'info',
+      message: 'Video finalized. Complete your post below.',
+    })
+    if (projectId && ad?.id) {
+      const saved = saveFinalPost(projectId, ad.id, meta)
+      if (!saved.ok) {
+        setPostNotice({
+          tone: 'warning',
+          message: saved.message,
+        })
+      }
+    }
+    scrollToCompletePost()
+  }
+
+  function handleAudioChoiceChange(event) {
+    setAudioChoice({ blob: voiceoverBlob, include: event.target.checked })
+    invalidateVideo()
+  }
+
+  function handlePostCaptionChange(event) {
+    const value = event.target.value.slice(0, CAPTION_LIMIT)
+    postCaptionRef.current = value
+    setPostCaption(value)
+    if (finalizedPostRef.current && projectId && ad?.id) {
+      const nextMeta = { ...finalizedPostRef.current, caption: value }
+      finalizedPostRef.current = nextMeta
+      setFinalizedPost(nextMeta)
+      const saved = saveFinalPost(projectId, ad.id, nextMeta)
+      if (!saved.ok) {
+        setPostNotice({ tone: 'warning', message: saved.message })
+      }
+    }
+  }
+
+  function handleHandleChange(field, value) {
+    const clean = value.slice(0, HANDLE_LIMIT)
+    const next = { ...socialHandles, [field]: clean }
+    setSocialHandles(next)
+    if (projectId) {
+      const saved = saveSocialHandles(projectId, next)
+      if (!saved.ok) {
+        setPostNotice({ tone: 'warning', message: saved.message })
+      }
+    }
+  }
+
+  function getFinalizedMedia() {
+    const meta = finalizedPostRef.current
+    if (!meta) {
+      return { error: 'Finalize an image or video first.' }
+    }
+    if (meta.format === 'video') {
+      if (!video.blob) {
+        return {
+          error: 'Create the video again, then finalize it for this post.',
+        }
+      }
+      return {
+        blob: video.blob,
+        filename: videoFilename,
+        kind: 'video',
+        label: 'Video',
+      }
+    }
+    if (!finalImageBlob) {
+      return { error: 'Finalize this image again to rebuild the post media.' }
+    }
+    return {
+      blob: finalImageBlob,
+      filename: imageAdFilename(ad, meta.templateId || templateId),
+      kind: 'image',
+      label: 'Image',
+    }
+  }
+
+  function handleDownloadPostMedia() {
+    const media = getFinalizedMedia()
+    if (media.error) {
+      setPostNotice({ tone: 'error', message: media.error })
+      return
+    }
+    const ok = downloadBlob(media.blob, media.filename)
+    setPostNotice(
+      ok
+        ? { tone: 'info', message: `${media.label} downloaded.` }
+        : {
+            tone: 'error',
+            message: 'Could not start the download in this browser.',
+          },
+    )
+  }
+
+  async function handleCopyPostText() {
+    const text = currentCompletePostText() || defaultPostCaption(ad)
+    if (!text.trim()) {
+      setPostNotice({
+        tone: 'error',
+        message: 'Add a caption or handle first.',
+      })
+      return
+    }
+    const copied = await copyTextToClipboard(text)
+    setPostNotice(
+      copied
+        ? { tone: 'info', message: 'Caption copied.' }
+        : {
+            tone: 'error',
+            message: 'Could not copy the caption in this browser.',
+          },
+    )
+  }
+
+  async function handleSharePost() {
+    if (disabled || postBusy) return
+    const media = getFinalizedMedia()
+    if (media.error) {
+      setPostNotice({ tone: 'error', message: media.error })
+      return
+    }
+    const text = currentCompletePostText() || defaultPostCaption(ad)
+    setPostNotice(null)
+    setPostBusy(true)
+    try {
+      const result = await shareOrDownload(media.blob, {
+        filename: media.filename,
+        title: ad?.occasion || 'AutoAd post',
+        text,
+      })
+      if (result.status === 'shared') {
+        setPostNotice({
+          tone: 'info',
+          message: 'Post shared using your device share sheet.',
+        })
+      } else if (result.status === 'downloaded') {
+        const copied = await copyTextToClipboard(text)
+        setPostNotice({
+          tone: 'info',
+          message: copied
+            ? `Sharing is not available here, so the ${media.kind} was downloaded and the caption was copied. Attach the file and paste the caption in your social app.`
+            : `Sharing is not available here, so the ${media.kind} was downloaded. Add the caption from above in your social app.`,
+        })
+      } else if (result.status === 'error') {
+        setPostNotice({ tone: 'error', message: result.message })
+      }
+    } catch {
+      setPostNotice({
+        tone: 'error',
+        message: 'Could not prepare this post right now. Please try again.',
+      })
+    } finally {
+      if (mountedRef.current) setPostBusy(false)
+    }
+  }
+
+  async function handleOpenPlatform(platform) {
+    if (disabled || postBusy) return
+    const media = getFinalizedMedia()
+    if (media.error) {
+      setPostNotice({ tone: 'error', message: media.error })
+      return
+    }
+    const text = currentCompletePostText() || defaultPostCaption(ad)
+    setPostNotice(null)
+
+    if (platform === 'whatsapp') {
+      const opened = openExternalUrl(
+        buildWhatsAppShareUrl(socialHandles.whatsapp, text),
+      )
+      const downloaded = downloadBlob(media.blob, media.filename)
+      if (!opened) {
+        setPostNotice({
+          tone: 'error',
+          message:
+            'Could not open WhatsApp. Allow pop-ups for AutoAd and try again.',
+        })
+        return
+      }
+      setPostNotice({
+        tone: 'info',
+        message: downloaded
+          ? `WhatsApp opened with your post text. The ${media.kind} was also downloaded so you can attach it in the chat.`
+          : 'WhatsApp opened with your post text. Attach the finalized media from the preview.',
+      })
+      return
+    }
+
+    if (platform === 'x') {
+      const opened = openExternalUrl(
+        buildXShareUrl(text, socialHandles.x),
+      )
+      const downloaded = downloadBlob(media.blob, media.filename)
+      if (!opened) {
+        setPostNotice({
+          tone: 'error',
+          message: 'Could not open X. Allow pop-ups for AutoAd and try again.',
+        })
+        return
+      }
+      setPostNotice({
+        tone: 'info',
+        message: downloaded
+          ? `X opened with your post text. The ${media.kind} was also downloaded so you can attach it.`
+          : 'X opened with your post text. Attach the finalized media from the preview.',
+      })
+      return
+    }
+
+    if (platform !== 'instagram' && platform !== 'facebook') return
+    const label = PLATFORM_LABELS[platform]
+    const siteUrl = SOCIAL_SITES[platform]
+
+    const shareFile = fileForShare(media.blob, media.filename)
+    if (shareFile && canShareFile(shareFile)) {
+      setPostBusy(true)
+      try {
+        const result = await shareOrDownload(media.blob, {
+          filename: media.filename,
+          title: ad?.occasion || 'AutoAd post',
+          text,
+        })
+        if (result.status === 'shared') {
+          setPostNotice({
+            tone: 'info',
+            message: `Shared using your device share sheet. Pick ${label} there.`,
+          })
+        } else if (result.status === 'downloaded') {
+          const copied = await copyTextToClipboard(text)
+          const opened = openExternalUrl(siteUrl)
+          setPostNotice({
+            tone: opened ? 'info' : 'error',
+            message: opened
+              ? `Caption copied and ${media.kind} downloaded. Attach the file in ${label} to post it.`
+              : `The ${media.kind} was downloaded, but ${label} could not open. Allow pop-ups for AutoAd and open ${label} yourself.`,
+          })
+          if (!copied && opened) {
+            setPostNotice({
+              tone: 'warning',
+              message: `Opened ${label} and downloaded the ${media.kind}, but the caption could not be copied. Copy it from above.`,
+            })
+          }
+        } else if (result.status === 'error') {
+          setPostNotice({ tone: 'error', message: result.message })
+        }
+      } catch {
+        setPostNotice({
+          tone: 'error',
+          message: `Could not prepare ${label} right now. Please try again.`,
+        })
+      } finally {
+        if (mountedRef.current) setPostBusy(false)
+      }
+      return
+    }
+
+    const opened = openExternalUrl(siteUrl)
+    const downloaded = downloadBlob(media.blob, media.filename)
+    const copied = await copyTextToClipboard(text)
+    if (!opened) {
+      setPostNotice({
+        tone: 'error',
+        message: `Could not open ${label} in a new tab. Allow pop-ups for AutoAd and try again.`,
+      })
+      return
+    }
+    if (downloaded && copied) {
+      setPostNotice({
+        tone: 'info',
+        message: `Opened ${label}. The ${media.kind} was downloaded and the caption was copied. Attach the file and paste the caption to post.`,
+      })
+    } else if (downloaded) {
+      setPostNotice({
+        tone: 'info',
+        message: `Opened ${label} and downloaded the ${media.kind}. Copy the caption from above and attach the file to post.`,
+      })
+    } else {
+      setPostNotice({
+        tone: 'warning',
+        message: `Opened ${label}, but the ${media.kind} could not be downloaded automatically. Use the download button in the preview.`,
+      })
+    }
+  }
+
   return (
     <section
       aria-labelledby="photo-ads-heading"
@@ -371,22 +1338,31 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
           type="file"
           accept="image/jpeg,image/png,image/webp"
           onChange={handlePhotoChange}
-          disabled={disabled}
+          disabled={disabled || photoBusy}
           className="sr-only"
         />
         <button
           type="button"
           onClick={handleChoosePhotoClick}
-          disabled={disabled || imageBusy}
+          disabled={disabled || imageBusy || photoBusy}
           className={SECONDARY_BUTTON}
         >
-          {photo ? 'Change photo' : 'Choose photo'}
+          {photoBusy ? (
+            <>
+              <Spinner />
+              Preparing photo...
+            </>
+          ) : photo ? (
+            'Change photo'
+          ) : (
+            'Choose photo'
+          )}
         </button>
         {photo ? (
           <button
             type="button"
             onClick={handleRemovePhoto}
-            disabled={disabled || imageBusy || videoBusy}
+            disabled={disabled || imageBusy || photoBusy || videoBusy}
             className={TEXT_BUTTON}
           >
             Remove photo
@@ -394,22 +1370,63 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
         ) : null}
         {photo ? (
           <span className="max-w-full truncate text-xs text-ink-soft/80">
-            {photo.file.name}
+            {photo.name}
           </span>
         ) : null}
       </div>
       <p className="mt-2 text-xs leading-relaxed text-ink-soft/80">
-        JPG, PNG or WebP, up to 8 MB. The photo stays in this browser tab and is
-        only sent to your AutoAd server when you create a video.
+        JPG, PNG or WebP, up to 8 MB. Your photo is saved in this browser for
+        this saved ad and only sent to the AutoAd server when you create a
+        video. Large photos are resized here before upload.
       </p>
 
       {photoError ? (
         <div className="mt-4">
-          <Notice tone="error">{photoError}</Notice>
+          <Notice tone="error" onDismiss={() => setPhotoError('')}>
+            {photoError}
+          </Notice>
+        </div>
+      ) : null}
+      {storageNotice ? (
+        <div className="mt-4">
+          <Notice tone="warning" onDismiss={() => setStorageNotice('')}>
+            {storageNotice}
+          </Notice>
         </div>
       ) : null}
 
-      {!photo ? (
+      {photo ? (
+        <div className="ui-photo-card mt-4 flex items-center gap-3.5 rounded-2xl border border-ink/12 p-3">
+          <img
+            src={photo.previewUrl}
+            alt="Uploaded product photo"
+            className="ui-photo-thumb h-16 w-16 shrink-0 rounded-xl border border-ink/10 object-cover"
+          />
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-ink">Your product photo</p>
+            <p className="mt-0.5 truncate text-xs text-ink-soft">
+              {photo.name}
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <span className="ui-tag">
+                {photo.optimized ? 'Resized for upload' : 'Original size'}
+              </span>
+              {photo.restored ? (
+                <span className="ui-tag ui-tag-solid">
+                  Restored from this browser
+                </span>
+              ) : null}
+            </div>
+          </div>
+        </div>
+      ) : restoringMedia ? (
+        <div className="ui-dropzone mt-5 rounded-2xl px-5 py-9 text-center">
+          <p className="flex items-center justify-center gap-2 text-sm text-ink-soft">
+            <Spinner />
+            Looking for a saved photo and video in this browser...
+          </p>
+        </div>
+      ) : (
         <div className="ui-dropzone mt-5 rounded-2xl px-5 py-9 text-center">
           <div className="ui-dropzone-icon" aria-hidden="true">
             <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5">
@@ -432,15 +1449,22 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
             Choose a product photo to see image ad templates and video options.
           </p>
         </div>
-      ) : (
+      )}
+
+      {photo ? (
         <div className="mt-6 grid gap-7 lg:grid-cols-2 lg:gap-8">
           <div>
             <h3 className="text-sm font-semibold text-ink">Image ad</h3>
             <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-              Pick a template, then download or share a square PNG.
+              Pick a template, then download, share, or finalize it for a
+              complete post.
             </p>
 
-            <div className="mt-3 grid gap-2" role="group" aria-label="Image ad templates">
+            <div
+              className="mt-3 grid gap-2"
+              role="group"
+              aria-label="Image ad templates"
+            >
               {IMAGE_AD_TEMPLATES.map((template) => {
                 const selected = template.id === templateId
                 return (
@@ -479,7 +1503,7 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
               {!imageReady && !imageError ? (
                 <p className="mt-2 flex items-center justify-center gap-2 text-xs text-ink-soft/80">
                   <Spinner />
-                  Drawing preview…
+                  Drawing preview...
                 </p>
               ) : null}
             </div>
@@ -518,7 +1542,28 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
               >
                 Share image
               </button>
+              <button
+                type="button"
+                onClick={handleFinalizeImage}
+                disabled={disabled || imageBusy || !imageReady}
+                className={SECONDARY_BUTTON}
+              >
+                Finalize image
+              </button>
+              <button
+                type="button"
+                onClick={handleOpenImageInCanva}
+                disabled={disabled || imageBusy || !imageReady}
+                className={SECONDARY_BUTTON}
+              >
+                Open in Canva
+              </button>
             </div>
+            <p className="mt-2 text-xs leading-relaxed text-ink-soft/80">
+              Open in Canva downloads this image and copies your post text,
+              then opens Canva in a new tab so you can upload or paste it into
+              a design.
+            </p>
           </div>
 
           <div>
@@ -533,12 +1578,7 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
                 <input
                   type="checkbox"
                   checked={includeVoiceover}
-                  onChange={(event) =>
-                    setAudioChoice({
-                      blob: voiceoverBlob,
-                      include: event.target.checked,
-                    })
-                  }
+                  onChange={handleAudioChoiceChange}
                   disabled={disabled || videoBusy}
                   className="mt-0.5 h-4 w-4 accent-ink"
                 />
@@ -562,15 +1602,22 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
                   <video
                     controls
                     playsInline
+                    preload="metadata"
                     src={video.url}
                     aria-label="Generated video ad preview"
                     className="mx-auto block max-h-[420px] w-auto max-w-full rounded-xl bg-black"
                   />
                 </div>
+                {video.restored ? (
+                  <p className="mt-2 text-center text-xs text-ink-soft/80">
+                    Video restored from this browser for this saved ad.
+                  </p>
+                ) : null}
                 <div className="mt-3 flex flex-wrap gap-3">
                   <button
                     type="button"
                     onClick={handleDownloadVideo}
+                    disabled={disabled || videoBusy}
                     className={PRIMARY_BUTTON}
                   >
                     Download MP4
@@ -578,31 +1625,76 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
                   <button
                     type="button"
                     onClick={handleShareVideo}
+                    disabled={disabled || videoBusy}
                     className={SECONDARY_BUTTON}
                   >
                     Share video
                   </button>
+                  <button
+                    type="button"
+                    onClick={handleFinalizeVideo}
+                    disabled={disabled || videoBusy}
+                    className={SECONDARY_BUTTON}
+                  >
+                    Finalize video
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenVideoInCanva}
+                    disabled={disabled || videoBusy}
+                    className={SECONDARY_BUTTON}
+                  >
+                    Open in Canva
+                  </button>
                 </div>
+                <p className="mt-2 text-xs leading-relaxed text-ink-soft/80">
+                  Open in Canva downloads this video and copies your post text,
+                  then opens Canva in a new tab so you can upload it into a
+                  video design.
+                </p>
               </div>
             ) : (
               <div className="mt-4">
-                <button
-                  type="button"
-                  onClick={handleCreateVideo}
-                  disabled={disabled || videoBusy}
-                  className={PRIMARY_BUTTON}
-                >
-                  {videoBusy ? (
-                    <>
-                      <Spinner />
-                      Creating video…
-                    </>
-                  ) : video.status === 'error' ? (
-                    'Try video again'
-                  ) : (
-                    'Create video ad'
-                  )}
-                </button>
+                <div className="ui-video-placeholder mx-auto flex aspect-[9/16] max-h-[320px] w-full max-w-[190px] flex-col items-center justify-center rounded-2xl border border-dashed border-ink/20 px-4 text-center">
+                  <span
+                    aria-hidden="true"
+                    className="grid h-11 w-11 place-items-center rounded-full bg-cobalt text-white"
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5">
+                      <path
+                        d="M9 7.5v9l7.5-4.5L9 7.5Z"
+                        fill="currentColor"
+                      />
+                    </svg>
+                  </span>
+                  <p className="mt-3 text-xs leading-relaxed text-ink-soft">
+                    {videoBusy
+                      ? 'Creating your 9:16 video...'
+                      : 'Your 9:16 video preview will appear here.'}
+                  </p>
+                  <p className="mt-1 font-mono text-[10px] tracking-wide text-ink-soft/70">
+                    720 x 1280 MP4
+                  </p>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={handleCreateVideo}
+                    disabled={disabled || videoBusy || photoBusy}
+                    className={PRIMARY_BUTTON}
+                  >
+                    {videoBusy ? (
+                      <>
+                        <Spinner />
+                        Creating video...
+                      </>
+                    ) : video.status === 'error' ? (
+                      'Try video again'
+                    ) : (
+                      'Create video ad'
+                    )}
+                  </button>
+                </div>
               </div>
             )}
 
@@ -622,8 +1714,232 @@ function AdMediaStudio({ ad, profile, voiceoverBlob, disabled = false }) {
               </div>
             ) : null}
           </div>
+
+          <section
+            id="complete-post"
+            aria-labelledby="complete-post-heading"
+            className="ui-post-panel mt-2 scroll-mt-24 rounded-2xl border border-ink/12 p-5 lg:col-span-2 sm:p-6"
+          >
+            <p className="ui-kicker">Complete post</p>
+            <h3
+              id="complete-post-heading"
+              className="mt-2 text-base font-semibold text-ink"
+            >
+              Finalize an image or video, then post it
+            </h3>
+            <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+              Finalize the current image or video, add your social handles
+              here, and share a complete post with media, caption and handles
+              together.
+            </p>
+
+            {finalizedPost ? (
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <span className="ui-tag ui-tag-solid">
+                  Finalized{' '}
+                  {finalizedPost.format === 'video' ? 'video' : 'image'}
+                </span>
+                {finalizedTemplate ? (
+                  <span className="ui-tag">{finalizedTemplate.name}</span>
+                ) : null}
+                {finalizedTemplateChanged ? (
+                  <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
+                    Template changed. Finalize the image again to update it.
+                  </span>
+                ) : null}
+              </div>
+            ) : (
+              <p className="ui-post-empty mt-4 rounded-xl border border-dashed border-ink/20 p-3 text-sm leading-relaxed text-ink-soft">
+                Choose Finalize image or Finalize video to build the complete
+                post here.
+              </p>
+            )}
+
+            <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,230px)_minmax(0,1fr)]">
+              <div>
+                <p className="text-sm font-semibold text-ink">Post preview</p>
+                <div className="ui-post-preview mt-2">
+                  {finalizedPost?.format === 'video' && video.url ? (
+                    <video
+                      controls
+                      playsInline
+                      preload="metadata"
+                      src={video.url}
+                      aria-label="Finalized video post preview"
+                      className="mx-auto block max-h-[360px] w-auto max-w-full rounded-xl bg-black"
+                    />
+                  ) : finalizedPost?.format === 'image' && finalImageUrl ? (
+                    <img
+                      src={finalImageUrl}
+                      alt="Finalized image ad for this post"
+                      className="block w-full rounded-xl border border-ink/12"
+                    />
+                  ) : (
+                    <div className="ui-post-placeholder flex aspect-square items-center justify-center rounded-xl border border-dashed border-ink/20 p-4 text-center">
+                      <p className="text-sm leading-relaxed text-ink-soft">
+                        No finalized media yet.
+                      </p>
+                    </div>
+                  )}
+                </div>
+                {finalizedPost ? (
+                  <button
+                    type="button"
+                    onClick={handleDownloadPostMedia}
+                    disabled={disabled || postBusy}
+                    className={`${SECONDARY_BUTTON} mt-3 w-full`}
+                  >
+                    Download {finalizedPost.format === 'video' ? 'video' : 'image'}
+                  </button>
+                ) : null}
+              </div>
+
+              <div className="min-w-0">
+                <div className="flex items-baseline justify-between gap-3">
+                  <label
+                    htmlFor="final-post-caption"
+                    className="text-sm font-semibold text-ink"
+                  >
+                    Post caption
+                  </label>
+                  <span className="text-xs text-ink-soft/60">
+                    {postCaption.length}/{CAPTION_LIMIT}
+                  </span>
+                </div>
+                <textarea
+                  id="final-post-caption"
+                  name="finalPostCaption"
+                  value={postCaption}
+                  onChange={handlePostCaptionChange}
+                  maxLength={CAPTION_LIMIT}
+                  rows={5}
+                  disabled={disabled}
+                  placeholder="Write or edit the caption for your complete post."
+                  className={`mt-2 resize-y ${INPUT_CLASS}`}
+                />
+
+                <fieldset className="mt-3">
+                  <legend className="text-sm font-semibold text-ink">
+                    Your social handles
+                  </legend>
+                  <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
+                    Saved in this browser for this project and added under
+                    your caption.
+                  </p>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    {HANDLE_FIELDS.map((field) => (
+                      <div key={field.key}>
+                        <label
+                          htmlFor={`post-handle-${field.key}`}
+                          className="block text-xs font-medium text-ink-soft"
+                        >
+                          {field.label}
+                        </label>
+                        <input
+                          id={`post-handle-${field.key}`}
+                          name={`handle-${field.key}`}
+                          type="text"
+                          value={socialHandles[field.key]}
+                          onChange={(event) =>
+                            handleHandleChange(field.key, event.target.value)
+                          }
+                          maxLength={HANDLE_LIMIT}
+                          inputMode={field.inputMode}
+                          autoComplete="off"
+                          spellCheck="false"
+                          disabled={disabled}
+                          placeholder={field.placeholder}
+                          className={`mt-1.5 ${INPUT_CLASS}`}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                </fieldset>
+
+                <div className="mt-4">
+                  <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
+                    Complete post text
+                  </p>
+                  <div className="ui-post-text mt-1.5 overflow-x-auto rounded-xl border border-ink/12 bg-paper-light/70 p-3 text-sm leading-relaxed break-words whitespace-pre-wrap text-ink">
+                    {completePostText ||
+                      'Add a caption or a handle to preview the post text.'}
+                  </div>
+                </div>
+
+                {postNotice ? (
+                  <div className="mt-3">
+                    <Notice
+                      tone={postNotice.tone}
+                      onDismiss={() => setPostNotice(null)}
+                    >
+                      {postNotice.message}
+                    </Notice>
+                  </div>
+                ) : null}
+
+                <div className="mt-4 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={handleSharePost}
+                    disabled={disabled || postBusy}
+                    className={PRIMARY_BUTTON}
+                  >
+                    {postBusy ? <Spinner /> : null}
+                    Post on socials
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPlatform('instagram')}
+                    disabled={disabled || postBusy}
+                    className={SECONDARY_BUTTON}
+                  >
+                    Instagram
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPlatform('whatsapp')}
+                    disabled={disabled || postBusy}
+                    className={SECONDARY_BUTTON}
+                  >
+                    WhatsApp
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPlatform('x')}
+                    disabled={disabled || postBusy}
+                    className={SECONDARY_BUTTON}
+                  >
+                    X
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPlatform('facebook')}
+                    disabled={disabled || postBusy}
+                    className={SECONDARY_BUTTON}
+                  >
+                    Facebook
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyPostText}
+                    disabled={disabled || postBusy}
+                    className={SECONDARY_BUTTON}
+                  >
+                    Copy caption
+                  </button>
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-ink-soft/80">
+                  Web apps cannot attach files directly inside every social
+                  network. AutoAd uses your device share sheet when available
+                  and otherwise opens the platform, downloads the finalized
+                  file, and copies the complete caption with your handles so
+                  you can post it there.
+                </p>
+              </div>
+            </div>
+          </section>
         </div>
-      )}
+      ) : null}
     </section>
   )
 }

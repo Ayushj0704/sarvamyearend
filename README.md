@@ -22,20 +22,38 @@ discounts, claims or urgency.
 - **Different-project guard**: an occasion for another business returns no ideas and
   asks the user to create a separate project.
 - **Voiceover**: generate spoken audio in the project's output language, play it,
-  download or share the WAV, and optionally include it in the video ad.
+  download or share the WAV, and optionally include it in the video ad. The audio is
+  saved in this browser for the saved ad.
 - **Saved ads** in project history: reopen, duplicate, delete with confirmation,
   direct-edit any text piece, or ask for changes by typing or voice. Unsaved direct
   edits must be saved or discarded before applying a change request. Changes are stored
-  under the same ad ID and keep the saved language, dates, occasion and idea.
+  under the same ad ID and keep the saved language, dates, occasion and idea. A saved
+  ad keeps its uploaded photo, voiceover, generated video and finalized post.
 - **Photo ads** from one product photo:
+  - The media studio shows the uploaded photo thumbnail, a canvas preview and a video
+    preview or placeholder. Photos are resized and JPEG-compressed in the browser
+    before video upload to fit the 4.5 MB Vercel request limit.
   - **Image ads**: three browser-drawn 1080×1080 PNG templates: *Bold poster*,
     *Warm frame* and *Colour split*.
   - **Video ads**: FFmpeg composes a 9:16 MP4 (720×1280, 25 fps, H.264 + optional AAC)
     from the photo, a transparent text overlay and an optional voiceover. Silent videos
     default to 8 seconds; voiceover length is clamped to 5–20 seconds.
+- **Complete post**: finalize the current image or video, edit the caption, add project
+  handles for Instagram, WhatsApp, X and Facebook, then copy the full post text,
+  download or share the media, or open a platform handoff. Generic sharing, WhatsApp
+  and X open their share links; Instagram and Facebook use the device share sheet when
+  available, otherwise they open the site and download the file with the caption
+  copied for manual posting.
+- **Open in Canva**: image and video actions download the current file and copy the
+  complete post text, then open Canva's image or video creation page in a new tab.
+  Canva does not allow direct in-browser file insertion without a Canva account and
+  API integration, so the user uploads the downloaded file or pastes the copied text.
+- **Browser persistence**: photos, voiceovers, generated videos and finalized images
+  are stored in IndexedDB for each saved ad and restored when it is reopened. Deleting
+  an ad clears its stored media and finalized post metadata.
 - **Sharing**: Web Share API with files where supported, and browser download as the
-  fallback. Cancelling the share sheet does not download. Images, videos, WAV and MP4
-  files can be downloaded.
+  fallback. Cancelling the share sheet does not download. Image, finalized image, WAV
+  and MP4 files can be downloaded.
 - **Optional idea notes**: an opt-in switch on New ad adds a few general creative
   prompts from 41 static JSON notes using simple keyword retrieval (top 4 with evergreen
   fallback). No vector database, no facts from other projects.
@@ -90,10 +108,13 @@ and is never sent to the browser.
   `/api/...` routes.
 - **FFmpeg + ffprobe** · used by the backend for video ads only (found on `PATH` by
   default, or set `FFMPEG_BIN` / `FFPROBE_BIN`).
-- **Browser `localStorage`** · versioned key `autoad.data.v1` stores projects and saved
-  ad text only. Photos and voiceover blobs stay in browser memory for the current tab;
-  a photo is uploaded only when the user chooses **Create video ad**. There is no login
-  and no database.
+- **Browser `localStorage`** · versioned keys store projects and saved ad text
+  (`autoad.data.v1`), per-project social handles (`autoad.socials.v1`) and finalized
+  post metadata (`autoad.final-posts.v1`).
+- **Browser IndexedDB** · database `autoad-media-v1`, store `media`, keyed by
+  `projectId::adId::kind` for `photo`, `voiceover`, `video` and `final-image`. It stores
+  the binary media locally in the browser. A photo is uploaded to the backend only when
+  the user chooses **Create video ad**. There is no login and no database server.
 
 ### Data and context limits
 
@@ -204,12 +225,16 @@ Verified in this working tree:
 
 - Backend: 40 tests pass (including real FFmpeg MP4 generation when FFmpeg is installed,
   mocked error paths, optional idea notes, validation and revision flows).
-- Frontend: 68 tests pass; lint and production build pass.
+- Frontend: 82 tests pass; lint and production build pass.
 - Headless browser end-to-end checks passed for: landing CTA and routes, mobile
   dashboard/project/new-ad screens with the mic visible without scrolling, saved-ad
   media studio, invalid photo error, all three image templates, PNG download, Web Share
-  image path, WAV/video fallback downloads, real video ad with voiceover audio, Hindi
-  ad rendering, and no console/runtime errors.
+  image path, WAV/video fallback downloads, real video ad with voiceover audio,
+  client-side compression of a 6.1 MB photo to under the upload limit, photo/voiceover/
+  video/finalized-post restore after refresh, Canva handoffs, complete post caption and
+  handles persistence, generic and platform sharing fallbacks, template mismatch
+  warnings, mobile and desktop horizontal overflow checks, Hindi ad rendering, and no
+  console/runtime errors.
 - Live Sarvam smoke check passed (one call per action): English and Hindi ideas (English
   with optional idea notes), ad content, revision, voiceover and transcription, plus a
   different-project guard call and one added-language (Bengali) voiceover.
@@ -224,7 +249,9 @@ Live link, demo video and team names are placeholders until deployment and recor
 
 ## Not included
 
-AI image generation beyond browser templates, viral video generation, Canva integration,
-automatic posting to social platforms, accounts/sync, brand voice training from uploaded
-ads, and paid analytics are intentionally out of scope. Any external social posting is
-left to the user through the share sheet or downloaded file.
+AI image generation beyond browser templates, viral video generation, direct Canva API
+integration or unattended insertion, unattended automatic posting to social platforms,
+accounts/sync, brand voice training from uploaded ads, and paid analytics are
+intentionally out of scope. Canva and social platform handoffs download the file, copy
+the complete post text and open the destination; the final upload or paste stays with
+the user.

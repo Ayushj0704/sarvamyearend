@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 
 import {
   canShareFile,
+  copyTextToClipboard,
   downloadBlob,
   shareOrDownload,
 } from '../src/lib/share.js'
@@ -215,4 +216,62 @@ test('shareOrDownload reports an error when no share or download is available', 
   )
   assert.equal(result.status, 'error')
   assert.match(result.message, /not supported/)
+})
+
+test('copyTextToClipboard uses the async clipboard API when available', async () => {
+  const copied = []
+  const ok = await copyTextToClipboard('My caption', {
+    navigatorImpl: {
+      clipboard: {
+        writeText: async (value) => {
+          copied.push(value)
+        },
+      },
+    },
+    documentImpl: null,
+  })
+  assert.equal(ok, true)
+  assert.deepEqual(copied, ['My caption'])
+})
+
+test('copyTextToClipboard falls back to execCommand and handles missing APIs', async () => {
+  let selected = 0
+  let removed = 0
+  const area = {
+    value: '',
+    style: {},
+    setAttribute() {},
+    select() {
+      selected += 1
+    },
+    remove() {
+      removed += 1
+    },
+  }
+  const documentImpl = {
+    createElement: () => area,
+    body: { appendChild() {} },
+    execCommand: (command) => command === 'copy',
+  }
+  assert.equal(
+    await copyTextToClipboard('Caption\ntext', {
+      navigatorImpl: {},
+      documentImpl,
+    }),
+    true,
+  )
+  assert.equal(area.value, 'Caption\ntext')
+  assert.equal(selected, 1)
+  assert.equal(removed, 1)
+  assert.equal(
+    await copyTextToClipboard('', { navigatorImpl: {}, documentImpl }),
+    false,
+  )
+  assert.equal(
+    await copyTextToClipboard('Caption', {
+      navigatorImpl: {},
+      documentImpl: null,
+    }),
+    false,
+  )
 })

@@ -4,8 +4,10 @@ import assert from 'node:assert/strict'
 import {
   IMAGE_AD_TEMPLATES,
   MAX_PHOTO_FILE_BYTES,
+  calculateScaledDimensions,
   getCanvasFontFamily,
   imageAdFilename,
+  optimizedPhotoFilename,
   validatePhotoFile,
   videoAdFilename,
   wrapTextLines,
@@ -67,4 +69,28 @@ test('ad filenames are safe and readable', () => {
   assert.equal(imageAdFilename(ad, 'poster'), 'autoad-image-diwali-gift-sets-poster.png')
   assert.equal(videoAdFilename(ad), 'autoad-video-diwali-gift-sets.mp4')
   assert.equal(imageAdFilename({ occasion: 'दिवाली' }, 'frame'), 'autoad-image-ad-frame.png')
+})
+
+test('calculateScaledDimensions keeps photos within the upload size while preserving ratio', () => {
+  assert.deepEqual(calculateScaledDimensions(4000, 3000, 1600), {
+    width: 1600,
+    height: 1200,
+  })
+  assert.deepEqual(calculateScaledDimensions(1200, 1600, 1600), {
+    width: 1200,
+    height: 1600,
+  })
+  assert.deepEqual(calculateScaledDimensions(900, 600, 1600), {
+    width: 900,
+    height: 600,
+  })
+  assert.deepEqual(calculateScaledDimensions(0, 600), { width: 0, height: 0 })
+  assert.deepEqual(calculateScaledDimensions('bad', 600), { width: 0, height: 0 })
+})
+
+test('optimizedPhotoFilename replaces unsafe characters and uses jpg', () => {
+  assert.equal(optimizedPhotoFilename('Product Photo.PNG'), 'Product Photo.jpg')
+  assert.equal(optimizedPhotoFilename('diwali/candle:set.webp'), 'diwali-candle-set.jpg')
+  assert.equal(optimizedPhotoFilename(''), 'product-photo.jpg')
+  assert.equal(optimizedPhotoFilename(undefined), 'product-photo.jpg')
 })

@@ -16,6 +16,7 @@ function VoiceoverPanel({
   script,
   language,
   disabled = false,
+  initialBlob = null,
   onAudioChange,
 }) {
   const [voiceover, setVoiceover] = useState({
@@ -29,6 +30,7 @@ function VoiceoverPanel({
   const controllerRef = useRef(null)
   const urlRef = useRef('')
   const onAudioChangeRef = useRef(onAudioChange)
+  const initialBlobRef = useRef(initialBlob)
   const scriptKey = `${language}\u0000${script}`
   const previousScriptKeyRef = useRef(scriptKey)
   const isVoiceoverLoading = voiceover.status === 'loading'
@@ -55,11 +57,34 @@ function VoiceoverPanel({
 
   useEffect(() => {
     mountedRef.current = true
+    const restored = initialBlobRef.current
+    if (restored && !urlRef.current) {
+      if (typeof URL.createObjectURL !== 'function') {
+        setVoiceover({
+          status: 'error',
+          url: '',
+          blob: null,
+          error: 'Audio playback is not supported in this browser.',
+        })
+      } else {
+        try {
+          const url = URL.createObjectURL(restored)
+          urlRef.current = url
+          setVoiceover({ status: 'ready', url, blob: restored, error: '' })
+        } catch {
+          setVoiceover({
+            status: 'idle',
+            url: '',
+            blob: null,
+            error: '',
+          })
+        }
+      }
+    }
     return () => {
       mountedRef.current = false
       controllerRef.current?.abort()
       releaseUrl()
-      onAudioChangeRef.current?.(null)
     }
   }, [])
 

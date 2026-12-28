@@ -7,6 +7,8 @@ import {
   listSavedAds,
 } from '../operations.js'
 import { getLanguageLabel, getToneLabel } from '../model.js'
+import { deleteAdMedia } from '../../ads/mediaStore.js'
+import { removeFinalPost } from '../../ads/postStore.js'
 
 const ROW_PRIMARY_BUTTON =
   'ui-primary inline-flex min-h-11 items-center justify-center rounded-full px-4 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50'
@@ -115,6 +117,8 @@ function ProjectPage({ project, store, onSaveStore }) {
         return
       }
       setDeleteTargetId(null)
+      deleteAdMedia(project.id, adId)
+      removeFinalPost(project.id, adId)
       setNotice({ tone: 'info', message: 'Ad deleted from history.' })
     } catch (error) {
       setNotice({

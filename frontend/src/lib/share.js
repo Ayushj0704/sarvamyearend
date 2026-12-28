@@ -61,6 +61,45 @@ export function canShareFile(file, navigatorImpl = globalThis.navigator) {
   }
 }
 
+export async function copyTextToClipboard(
+  text,
+  { navigatorImpl = globalThis.navigator, documentImpl = globalThis.document } = {},
+) {
+  const value = typeof text === 'string' ? text : String(text ?? '')
+  if (!value) return false
+
+  try {
+    if (typeof navigatorImpl?.clipboard?.writeText === 'function') {
+      await navigatorImpl.clipboard.writeText(value)
+      return true
+    }
+  } catch {
+    // Permission can be denied. Fall through to the older copy command.
+  }
+
+  try {
+    if (typeof documentImpl?.createElement !== 'function') return false
+    const area = documentImpl.createElement('textarea')
+    area.value = value
+    area.setAttribute?.('readonly', '')
+    if (area.style) {
+      area.style.position = 'fixed'
+      area.style.opacity = '0'
+      area.style.pointerEvents = 'none'
+    }
+    documentImpl.body?.appendChild(area)
+    area.select?.()
+    const copied =
+      typeof documentImpl.execCommand === 'function'
+        ? documentImpl.execCommand('copy')
+        : false
+    area.remove?.()
+    return Boolean(copied)
+  } catch {
+    return false
+  }
+}
+
 export async function shareOrDownload(
   blob,
   { filename, title = '', text = '' } = {},

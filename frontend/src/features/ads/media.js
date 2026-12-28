@@ -5,6 +5,8 @@
  */
 
 export const MAX_PHOTO_FILE_BYTES = 8 * 1024 * 1024
+export const MAX_PHOTO_SIDE = 1600
+export const MAX_UPLOAD_PHOTO_BYTES = 2.5 * 1024 * 1024
 export const ACCEPTED_PHOTO_TYPES = Object.freeze([
   'image/jpeg',
   'image/jpg',
@@ -67,6 +69,172 @@ export function validatePhotoFile(file) {
     return 'Choose a JPG, PNG or WebP photo.'
   }
   return ''
+}
+
+export function calculateScaledDimensions(
+  width,
+  height,
+  maxSide = MAX_PHOTO_SIDE,
+) {
+  const safeWidth = Number(width)
+  const safeHeight = Number(height)
+  const safeMaxSide = Number(maxSide)
+  if (
+    !Number.isFinite(safeWidth) ||
+    !Number.isFinite(safeHeight) ||
+    safeWidth <= 0 ||
+    safeHeight <= 0 ||
+    !Number.isFinite(safeMaxSide) ||
+    safeMaxSide <= 0
+  ) {
+    return { width: 0, height: 0 }
+  }
+  const longest = Math.max(safeWidth, safeHeight)
+  const scale = Math.min(1, safeMaxSide / longest)
+  return {
+    width: Math.max(1, Math.round(safeWidth * scale)),
+    height: Math.max(1, Math.round(safeHeight * scale)),
+  }
+}
+
+export function optimizedPhotoFilename(name) {
+  const base = String(name || '')
+    .replace(/\.[^.]+$/, '')
+    .replace(/[\\/:*?"<>|]+/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 80)
+  return `${base || 'product-photo'}.jpg`
+}
+
+function buildUploadFile(blob, filename, FileImpl) {
+  let uploadFile = null
+  if (typeof FileImpl === 'function') {
+    try {
+      uploadFile = new FileImpl([blob], filename, {
+        type: 'image/jpeg',
+        lastModified: Date.now(),
+      })
+    } catch {
+      uploadFile = null
+    }
+  }
+  if (!uploadFile) {
+    uploadFile = blob
+    try {
+      uploadFile.name = filename
+    } catch {
+      // The FormData request falls back to a safe filename.
+    }
+  }
+  return uploadFile
+}
+
+/**
+ * Resize and JPEG-compress large photos in the browser before video upload.
+ * This keeps requests below hosting request body limits while preserving
+ * enough resolution for 1080 square image ads and 720x1280 video ads.
+ */
+export async function optimizePhotoForUpload(
+  file,
+  image,
+  {
+    maxSide = MAX_PHOTO_SIDE,
+    maxBytes = MAX_UPLOAD_PHOTO_BYTES,
+    documentImpl = globalThis.document,
+    FileImpl = globalThis.File,
+  } = {},
+) {
+  const srcWidth = Number(image?.naturalWidth || image?.width || 0)
+  const srcHeight = Number(image?.naturalHeight || image?.height || 0)
+  const fallback = {
+    file,
+    blob: file,
+    optimized: false,
+    width: srcWidth,
+    height: srcHeight,
+  }
+  if (!file || !srcWidth || !srcHeight) return fallback
+  if (
+    Math.max(srcWidth, srcHeight) <= maxSide &&
+    typeof file.size === 'number' &&
+    file.size <= maxBytes
+  ) {
+    return fallback
+  }
+  if (typeof documentImpl?.createElement !== 'function') {
+    return fallback
+  }
+
+  const canvas = documentImpl.createElement('canvas')
+  if (!canvas || typeof canvas.getContext !== 'function') return fallback
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return fallback
+
+  const targetSides = [
+    maxSide,
+    Math.min(maxSide, 1280),
+    Math.min(maxSide, 1080),
+  ]
+  const qualities = [0.86, 0.76, 0.66, 0.56, 0.46]
+  let best = null
+
+  try {
+    for (const side of targetSides) {
+      const dimensions = calculateScaledDimensions(srcWidth, srcHeight, side)
+      if (!dimensions.width || !dimensions.height) continue
+      canvas.width = dimensions.width
+      canvas.height = dimensions.height
+      ctx.fillStyle = '#f2f7f9'
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height)
+
+      for (const quality of qualities) {
+        let blob = null
+        try {
+          blob = await canvasToBlob(canvas, 'image/jpeg', quality)
+        } catch {
+          blob = null
+        }
+        if (!blob || blob.size === 0) continue
+        if (!best || blob.size < best.blob.size) {
+          best = { blob, width: dimensions.width, height: dimensions.height }
+        }
+        if (blob.size <= maxBytes) {
+          const uploadFile = buildUploadFile(
+            blob,
+            optimizedPhotoFilename(file.name),
+            FileImpl,
+          )
+          return {
+            file: uploadFile,
+            blob,
+            optimized: true,
+            width: dimensions.width,
+            height: dimensions.height,
+          }
+        }
+      }
+    }
+  } catch {
+    return fallback
+  }
+
+  if (!best) return fallback
+  const uploadFile = buildUploadFile(
+    best.blob,
+    optimizedPhotoFilename(file.name),
+    FileImpl,
+  )
+  return {
+    file: uploadFile,
+    blob: best.blob,
+    optimized: true,
+    width: best.width,
+    height: best.height,
+  }
 }
 
 function wrapAllLines(text, maxWidth, measureText) {

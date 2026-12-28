@@ -9,6 +9,12 @@ import { updateSavedAdContent } from '../../projects/operations.js'
 import { AD_LIMITS, getLanguageLabel } from '../../projects/model.js'
 import AdMediaStudio from '../AdMediaStudio.jsx'
 import { requestAdRevision } from '../api.js'
+import {
+  MEDIA_KINDS,
+  deleteStoredMedia,
+  getStoredMedia,
+  putStoredMedia,
+} from '../mediaStore.js'
 
 const PIECES = [
   { title: 'Instagram caption', key: 'instagramCaption', rows: 4 },
@@ -61,8 +67,13 @@ function SavedAdPage({ project, ad, store, onSaveStore }) {
   const [isRevising, setIsRevising] = useState(false)
   const [isVoiceBusy, setIsVoiceBusy] = useState(false)
   const [voiceoverBlob, setVoiceoverBlob] = useState(null)
+  const [voiceoverHydrated, setVoiceoverHydrated] = useState(false)
+  const [initialVoiceoverBlob, setInitialVoiceoverBlob] = useState(null)
   const mountedRef = useRef(true)
   const controllerRef = useRef(null)
+  const initialVoiceoverKeyRef = useRef(
+    `${ad?.language || ''}\u0000${typeof ad?.content?.voiceoverScript === 'string' ? ad.content.voiceoverScript : ''}`,
+  )
 
   useEffect(() => {
     mountedRef.current = true
@@ -71,6 +82,37 @@ function SavedAdPage({ project, ad, store, onSaveStore }) {
       controllerRef.current?.abort()
     }
   }, [])
+
+  // Restore saved voiceover audio for this ad from this browser's IndexedDB.
+  useEffect(() => {
+    let cancelled = false
+    async function restoreVoiceover() {
+      if (!project?.id || !ad?.id) {
+        if (!cancelled && mountedRef.current) setVoiceoverHydrated(true)
+        return
+      }
+      const entry = await getStoredMedia(
+        project.id,
+        ad.id,
+        MEDIA_KINDS.voiceover,
+      )
+      if (cancelled || !mountedRef.current) return
+      if (entry?.blob) {
+        const expectedKey = initialVoiceoverKeyRef.current
+        if (!entry.meta?.scriptKey || entry.meta.scriptKey === expectedKey) {
+          setInitialVoiceoverBlob(entry.blob)
+          setVoiceoverBlob(entry.blob)
+        } else {
+          deleteStoredMedia(project.id, ad.id, MEDIA_KINDS.voiceover)
+        }
+      }
+      setVoiceoverHydrated(true)
+    }
+    restoreVoiceover()
+    return () => {
+      cancelled = true
+    }
+  }, [project?.id, ad?.id])
 
   const savedDate = formatDate(ad.updatedAt || ad.createdAt)
   const projectPath = `/projects/${encodeURIComponent(project.id)}`
@@ -83,6 +125,30 @@ function SavedAdPage({ project, ad, store, onSaveStore }) {
   const ideaReason =
     typeof ad.idea?.reason === 'string' ? ad.idea.reason.trim() : ''
   const draftVoiceoverScript = comparableText(draft.voiceoverScript)
+
+  useEffect(() => {
+    if (draftVoiceoverScript) return
+    setInitialVoiceoverBlob(null)
+    setVoiceoverBlob(null)
+    if (project?.id && ad?.id) {
+      deleteStoredMedia(project.id, ad.id, MEDIA_KINDS.voiceover)
+    }
+  }, [draftVoiceoverScript, project?.id, ad?.id])
+
+  function handleAudioChange(blob) {
+    setVoiceoverBlob(blob)
+    if (!blob) setInitialVoiceoverBlob(null)
+    if (!project?.id || !ad?.id) return
+    if (blob) {
+      const scriptKey = `${ad.language}\u0000${draftVoiceoverScript}`
+      putStoredMedia(project.id, ad.id, MEDIA_KINDS.voiceover, blob, {
+        scriptKey,
+        name: 'autoad-voiceover.wav',
+      })
+    } else {
+      deleteStoredMedia(project.id, ad.id, MEDIA_KINDS.voiceover)
+    }
+  }
 
   function operationErrorMessage(error, fallback) {
     if (error?.name === 'ProjectNotFoundError') {
@@ -481,16 +547,32 @@ function SavedAdPage({ project, ad, store, onSaveStore }) {
       </div>
 
       {draftVoiceoverScript ? (
-        <VoiceoverPanel
-          key={`${ad.id}-${ad.language}`}
-          script={draftVoiceoverScript}
-          language={ad.language}
-          disabled={isRevising}
-          onAudioChange={setVoiceoverBlob}
-        />
+        voiceoverHydrated ? (
+          <VoiceoverPanel
+            key={`${ad.id}-${ad.language}`}
+            script={draftVoiceoverScript}
+            language={ad.language}
+            disabled={isRevising}
+            initialBlob={initialVoiceoverBlob}
+            onAudioChange={handleAudioChange}
+          />
+        ) : (
+          <section
+            id="voiceover"
+            aria-busy="true"
+            className="ui-card ui-card-accent mt-4 scroll-mt-24 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6"
+          >
+            <h2 className="ui-kicker">Voiceover</h2>
+            <p className="mt-2 flex items-center gap-2 text-base leading-relaxed text-ink-soft">
+              <Spinner />
+              Checking for a saved voiceover...
+            </p>
+          </section>
+        )
       ) : null}
 
       <AdMediaStudio
+        projectId={project.id}
         ad={ad}
         profile={profile}
         voiceoverBlob={voiceoverBlob}
