@@ -86,6 +86,12 @@ function AutoAdApp() {
           project={project}
           store={store}
           onSaveStore={saveStoreChange}
+          onSaved={(adId) =>
+            navigate(
+              `/projects/${encodeURIComponent(project.id)}/ads/${encodeURIComponent(adId)}`,
+              { replace: true },
+            )
+          }
         />
       )
     } else if (match && savedAdMatch && project) {

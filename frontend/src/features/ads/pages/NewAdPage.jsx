@@ -15,6 +15,7 @@ import {
   requestIdeas,
   requestVoiceover,
 } from '../api.js'
+import { MEDIA_KINDS, putStoredMedia } from '../mediaStore.js'
 
 const STEPS = [
   { id: 'occasion', label: 'Occasion' },
@@ -68,7 +69,7 @@ function ResultCard({ title, text }) {
   )
 }
 
-function NewAdPage({ project, store, onSaveStore }) {
+function NewAdPage({ project, store, onSaveStore, onSaved }) {
   const { profile } = project
   const [stage, setStage] = useState('occasion')
   const [differentProject, setDifferentProject] = useState(false)
@@ -88,8 +89,10 @@ function NewAdPage({ project, store, onSaveStore }) {
   const [voiceover, setVoiceover] = useState({
     status: 'idle',
     url: '',
+    blob: null,
     error: '',
   })
+  const [isSaving, setIsSaving] = useState(false)
   const [saveResult, setSaveResult] = useState({
     status: 'idle',
     adId: '',
@@ -140,7 +143,7 @@ function NewAdPage({ project, store, onSaveStore }) {
 
   function clearVoiceover() {
     releaseVoiceoverUrl()
-    setVoiceover({ status: 'idle', url: '', error: '' })
+    setVoiceover({ status: 'idle', url: '', blob: null, error: '' })
   }
 
   function clearSaveResult() {
@@ -282,10 +285,10 @@ function NewAdPage({ project, store, onSaveStore }) {
   }
 
   async function handleCreateVoiceover() {
-    if (!content || isVoiceoverLoading) return
+    if (!content || isVoiceoverLoading || isSaving) return
 
     releaseVoiceoverUrl()
-    setVoiceover({ status: 'loading', url: '', error: '' })
+    setVoiceover({ status: 'loading', url: '', blob: null, error: '' })
     const controller = createController()
 
     try {
@@ -299,18 +302,20 @@ function NewAdPage({ project, store, onSaveStore }) {
         setVoiceover({
           status: 'error',
           url: '',
+          blob: null,
           error: 'Audio playback is not supported in this browser.',
         })
         return
       }
       const url = URL.createObjectURL(blob)
       voiceoverUrlRef.current = url
-      setVoiceover({ status: 'ready', url, error: '' })
+      setVoiceover({ status: 'ready', url, blob, error: '' })
     } catch (caught) {
       if (!isMountedRef.current || caught?.name === 'AbortError') return
       setVoiceover({
         status: 'error',
         url: '',
+        blob: null,
         error:
           caught instanceof ApiError
             ? caught.message
@@ -321,8 +326,10 @@ function NewAdPage({ project, store, onSaveStore }) {
     }
   }
 
-  function handleSaveToHistory() {
-    if (!content || !chosenIdea || saveResult.status === 'saved') return
+  async function handleSaveToHistory() {
+    if (!content || !chosenIdea || isSaving || saveResult.status === 'saved') {
+      return
+    }
     if (!store || typeof onSaveStore !== 'function') {
       setSaveResult({
         status: 'idle',
@@ -332,6 +339,7 @@ function NewAdPage({ project, store, onSaveStore }) {
       return
     }
 
+    setIsSaving(true)
     try {
       const result = addSavedAd(store, project.id, {
         occasion: occasion.trim(),
@@ -344,8 +352,29 @@ function NewAdPage({ project, store, onSaveStore }) {
         setSaveResult({ status: 'idle', adId: '', error: saved.message })
         return
       }
+      if (voiceover.status === 'ready' && voiceover.blob) {
+        try {
+          await putStoredMedia(
+            project.id,
+            result.ad.id,
+            MEDIA_KINDS.voiceover,
+            voiceover.blob,
+            {
+              scriptKey: `${profile.language}\u0000${typeof content.voiceoverScript === 'string' ? content.voiceoverScript : ''}`,
+              name: 'autoad-voiceover.wav',
+            },
+          )
+        } catch {
+          // The saved ad still opens if this browser cannot store audio.
+        }
+      }
+      if (!isMountedRef.current) return
       setSaveResult({ status: 'saved', adId: result.ad.id, error: '' })
+      if (typeof onSaved === 'function') {
+        onSaved(result.ad.id)
+      }
     } catch (error) {
+      if (!isMountedRef.current) return
       if (error?.name === 'ProjectNotFoundError') {
         setSaveResult({
           status: 'idle',
@@ -360,11 +389,13 @@ function NewAdPage({ project, store, onSaveStore }) {
         adId: '',
         error: 'Could not save this ad right now. Please try again.',
       })
+    } finally {
+      if (isMountedRef.current) setIsSaving(false)
     }
   }
 
   function handleBackToIdeas() {
-    if (isLoadingContent || isVoiceoverLoading) return
+    if (isLoadingContent || isVoiceoverLoading || isSaving) return
     clearVoiceover()
     clearSaveResult()
     setContent(null)
@@ -373,7 +404,9 @@ function NewAdPage({ project, store, onSaveStore }) {
   }
 
   function handleStartOver() {
-    if (isLoadingIdeas || isLoadingContent || isVoiceoverLoading) return
+    if (isLoadingIdeas || isLoadingContent || isVoiceoverLoading || isSaving) {
+      return
+    }
     clearVoiceover()
     clearSaveResult()
     setDifferentProject(false)
@@ -714,7 +747,7 @@ function NewAdPage({ project, store, onSaveStore }) {
                 <button
                   type="button"
                   onClick={handleCreateVoiceover}
-                  disabled={isVoiceoverLoading}
+                  disabled={isVoiceoverLoading || isSaving}
                   className={PRIMARY_BUTTON}
                 >
                   {isVoiceoverLoading ? (
@@ -742,11 +775,12 @@ function NewAdPage({ project, store, onSaveStore }) {
           </section>
 
           <section className="ui-card ui-card-accent mt-4 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6">
-            <h2 className="ui-kicker">Save this ad</h2>
+            <h2 className="ui-kicker">Save and continue</h2>
             <p className="mt-2 text-base leading-relaxed text-ink-soft">
-              Save it to {profile.businessName}&apos;s history to reopen or
-              duplicate it later. Next, add a product photo to create an image
-              ad, video ad, and complete post you can share.
+              Save this ad to {profile.businessName}&apos;s history and open the
+              editor. There you can edit any text, ask for voice or text
+              changes, add a photo, create an image or video ad, and build a
+              complete post to share.
             </p>
 
             {saveResult.error ? (
@@ -785,9 +819,17 @@ function NewAdPage({ project, store, onSaveStore }) {
               <button
                 type="button"
                 onClick={handleSaveToHistory}
+                disabled={isSaving}
                 className={`mt-4 w-full sm:w-auto ${PRIMARY_BUTTON}`}
               >
-                Save to history
+                {isSaving ? (
+                  <>
+                    <Spinner />
+                    Opening editor…
+                  </>
+                ) : (
+                  'Save and open editor'
+                )}
               </button>
             )}
           </section>
@@ -796,7 +838,7 @@ function NewAdPage({ project, store, onSaveStore }) {
             <button
               type="button"
               onClick={handleBackToIdeas}
-              disabled={isLoadingContent || isVoiceoverLoading}
+              disabled={isLoadingContent || isVoiceoverLoading || isSaving}
               className="ui-quiet-link rounded-lg text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50"
             >
               Back to ideas
@@ -804,7 +846,12 @@ function NewAdPage({ project, store, onSaveStore }) {
             <button
               type="button"
               onClick={handleStartOver}
-              disabled={isLoadingIdeas || isLoadingContent || isVoiceoverLoading}
+              disabled={
+                isLoadingIdeas ||
+                isLoadingContent ||
+                isVoiceoverLoading ||
+                isSaving
+              }
               className="ui-quiet-link rounded-lg text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50"
             >
               Start another ad
