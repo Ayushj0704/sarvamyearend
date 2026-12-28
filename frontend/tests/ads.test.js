@@ -8,6 +8,7 @@ import {
   parseAdContentResponse,
   parseIdeasResponse,
   requestAdRevision,
+  requestLinkPreview,
   requestVideoAd,
   requestVoiceover,
 } from '../src/features/ads/api.js'
@@ -75,6 +76,15 @@ test('buildIdeasBody sends only profile and the latest three ads in API shape', 
     prices: 'Gift set ₹499',
     tone: 'festive',
     language: 'hi',
+    product_link: '',
+    product_insights: '',
+    social_links: {
+      instagram: '',
+      facebook: '',
+      x: '',
+      youtube: '',
+      website: '',
+    },
   })
   assert.deepEqual(
     body.recent_ads.map((ad) => ad.occasion),
@@ -484,6 +494,122 @@ test('requestVideoAd reports server errors without retrying', async () => {
         error.message.includes('Could not create the video ad'),
     )
     assert.equal(calls, 1)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('parseAdContentResponse maps grounded creative direction and repairs choices', () => {
+  const parsed = parseAdContentResponse({
+    instagram_caption: 'Caption',
+    whatsapp_message: 'Message',
+    video_script: 'Script',
+    voiceover_script: 'Voice',
+    creative_direction: {
+      headline: '  Light up the year  ',
+      subheadline: '  Handmade candles  ',
+      cta: '  Explore the gift set  ',
+      palette: 'unknown',
+      poster_layout: 'unknown',
+      video_scenes: [
+        { kicker: ' 01 ', text: ' First beat ' },
+        { kicker: ' 02 ', text: ' Second beat ' },
+        { kicker: ' 03 ', text: ' Third beat ' },
+        { kicker: ' 04 ', text: ' Extra beat ' },
+        { kicker: ' 05 ', text: ' Dropped beat ' },
+      ],
+    },
+  })
+
+  assert.equal(parsed.creativeDirection.headline, 'Light up the year')
+  assert.equal(parsed.creativeDirection.subheadline, 'Handmade candles')
+  assert.equal(parsed.creativeDirection.cta, 'Explore the gift set')
+  assert.equal(parsed.creativeDirection.palette, 'cobalt')
+  assert.equal(parsed.creativeDirection.posterLayout, 'poster')
+  assert.equal(parsed.creativeDirection.videoScenes.length, 4)
+  assert.deepEqual(parsed.creativeDirection.videoScenes[0], {
+    kicker: '01',
+    text: 'First beat',
+  })
+})
+
+test('parseAdContentResponse drops creative direction with fewer than three scenes', () => {
+  const parsed = parseAdContentResponse({
+    instagram_caption: 'Caption',
+    whatsapp_message: 'Message',
+    video_script: 'Script',
+    voiceover_script: 'Voice',
+    creative_direction: {
+      headline: 'Headline',
+      video_scenes: [
+        { kicker: '01', text: 'First beat' },
+        { kicker: '02', text: 'Second beat' },
+      ],
+    },
+  })
+  assert.equal(parsed.creativeDirection, undefined)
+})
+
+test('requestVideoAd uploads multiple scenes as repeated overlays fields', async () => {
+  const originalFetch = globalThis.fetch
+  const calls = []
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options })
+    return new Response(new Blob(['mp4-bytes'], { type: 'video/mp4' }), {
+      status: 200,
+      headers: { 'content-type': 'video/mp4' },
+    })
+  }
+
+  try {
+    const blob = await requestVideoAd({
+      photo: new File(['photo'], 'product.png', { type: 'image/png' }),
+      overlayBlobs: [
+        new Blob(['scene-1'], { type: 'image/png' }),
+        new Blob(['scene-2'], { type: 'image/png' }),
+        new Blob(['scene-3'], { type: 'image/png' }),
+      ],
+      audioBlob: new Blob(['audio'], { type: 'audio/wav' }),
+    })
+    assert.equal(blob.size, 9)
+    const sent = calls[0].options.body
+    assert.equal(sent instanceof FormData, true)
+    assert.equal(sent.getAll('overlays').length, 3)
+    assert.equal(sent.get('overlay'), null)
+    assert.equal(sent.get('overlays').name, 'overlay-1.png')
+    assert.equal(sent.get('audio').name, 'voiceover.wav')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('requestLinkPreview posts the link once without retrying', async () => {
+  const originalFetch = globalThis.fetch
+  const calls = []
+  globalThis.fetch = async (url, options) => {
+    calls.push({ url, options })
+    return new Response(
+      JSON.stringify({
+        url: 'https://shop.example/candles',
+        title: 'Jasmine candle',
+        description: 'Handmade soy candle.',
+        site_name: 'Shop',
+        image_url: '',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    )
+  }
+
+  try {
+    const preview = await requestLinkPreview({
+      url: '  https://shop.example/candles  ',
+    })
+    assert.equal(preview.title, 'Jasmine candle')
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url, '/api/link-preview')
+    assert.deepEqual(JSON.parse(calls[0].options.body), {
+      url: 'https://shop.example/candles',
+    })
   } finally {
     globalThis.fetch = originalFetch
   }

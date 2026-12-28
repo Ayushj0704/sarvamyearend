@@ -16,7 +16,7 @@ const TICKER_ITEMS = [
   'Pick an idea',
   'Words + voice',
   'Image + video',
-  '11 languages',
+  '12 languages',
 ]
 
 const PERSONAS = [
@@ -292,7 +292,7 @@ function WalkthroughVisual({ activeStep }) {
                   ['Caption', 'A brighter start to the new year.'],
                   ['WhatsApp', 'Planning a New Year gift?'],
                   ['Voiceover', '0:12 / play audio'],
-                  ['Video', '9:16 / slow zoom'],
+                  ['Video', '9:16 / fast motion'],
                 ].map(([label, value]) => (
                   <div
                     key={label}
@@ -451,7 +451,7 @@ function LandingPage() {
               <span className="h-1.5 w-1.5 rounded-full bg-mint" />
               Ad making for homepreneurs, social sellers and solopreneurs
             </span>
-            <span className="hidden sm:inline">11 languages / saved in this browser</span>
+            <span className="hidden sm:inline">12 ad languages / saved in this browser</span>
           </div>
 
           <div className="mt-9 grid items-center gap-10 sm:mt-12 lg:grid-cols-[1.08fr_0.92fr] lg:gap-12">
@@ -472,7 +472,7 @@ function LandingPage() {
               <p className="mt-7 max-w-xl text-base leading-relaxed text-paper/70 sm:mt-8 sm:text-lg">
                 Type or say what you are posting for. Pick one of three ideas.
                 Get a caption, WhatsApp message, voiceover, image ad and short
-                video, in 11 languages and without a blank page.
+                video, in 12 ad languages and without a blank page.
               </p>
 
               <div className="mt-7 flex flex-col gap-3 sm:mt-9 sm:flex-row sm:items-center">
@@ -502,7 +502,7 @@ function LandingPage() {
                   Watch the film
                 </a>
                 <ul className="flex flex-wrap gap-x-4 gap-y-2 font-mono text-[0.62rem] tracking-[0.1em] text-paper/55 uppercase sm:text-[0.66rem]">
-                  {['No login', 'Saved in this browser', '11 languages'].map(
+                  {['No login', 'Saved in this browser', '12 ad languages'].map(
                     (item) => (
                       <li key={item} className="flex items-center gap-2">
                         <SparkIcon className="h-3 w-3 text-mint" />
@@ -541,6 +541,88 @@ function LandingPage() {
           ))}
         </div>
       </div>
+
+      <section
+        id="sarvam"
+        aria-labelledby="sarvam-heading"
+        className="relative overflow-hidden border-b border-paper/10 bg-night px-5 py-16 text-paper sm:px-8 sm:py-20 lg:px-12 lg:py-24"
+      >
+        <div
+          className="pointer-events-none absolute -top-24 right-[-6%] h-80 w-80 rounded-full bg-mint/10 blur-3xl"
+          aria-hidden="true"
+        />
+        <div className="relative mx-auto w-full max-w-[1400px]">
+          <Reveal className="grid gap-6 lg:grid-cols-[1fr_0.95fr] lg:items-end lg:gap-14">
+            <div>
+              <p className="flex items-center gap-3 font-mono text-[0.66rem] tracking-[0.18em] text-mint uppercase sm:text-xs">
+                <span className="h-1.5 w-1.5 rounded-full bg-mint" />
+                Sarvam AI inside
+              </p>
+              <h2
+                id="sarvam-heading"
+                className="mt-4 font-editorial text-[clamp(2.8rem,6vw,5.8rem)] leading-[0.92] tracking-[-0.035em] text-paper"
+              >
+                Three Sarvam models.
+                <br />
+                <span className="text-mint italic">One complete ad.</span>
+              </h2>
+            </div>
+            <p className="max-w-xl text-base leading-relaxed text-paper/70 lg:pb-2 lg:text-lg">
+              AutoAd is built around Sarvam AI for understanding speech,
+              writing your ad and giving it a voice. Every generation uses
+              one Sarvam request, grounded in your saved business facts and
+              the product link details you confirm.
+            </p>
+          </Reveal>
+
+          <div className="mt-10 grid gap-4 sm:mt-12 md:grid-cols-3">
+            {[
+              {
+                model: 'Saaras v4',
+                role: 'Listens',
+                body: 'Turns your recorded occasion or requested change into editable text, including Maithili voice input.',
+              },
+              {
+                model: 'sarvam-105b',
+                role: 'Writes and directs',
+                body: 'Creates the three ideas, Instagram caption, WhatsApp message, video script, voiceover script, revisions and grounded poster and video direction.',
+              },
+              {
+                model: 'Bulbul v4 Flash',
+                role: 'Speaks',
+                body: 'Generates natural voiceover audio in 11 Indian languages. That voiceover becomes the soundtrack of your motion video.',
+              },
+            ].map((item, index) => (
+              <Reveal key={item.model} delay={index * 90}>
+                <article className="flex h-full flex-col rounded-3xl border border-paper/12 bg-paper/[0.05] p-5 sm:p-6">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="rounded-full bg-mint px-3 py-1 font-mono text-xs font-semibold text-night">
+                      {item.model}
+                    </span>
+                    <span className="font-mono text-xs tracking-[0.14em] text-paper/55 uppercase">
+                      0{index + 1}
+                    </span>
+                  </div>
+                  <h3 className="mt-5 font-sans text-xl font-semibold text-paper">
+                    {item.role}
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-paper/70 sm:text-base">
+                    {item.body}
+                  </p>
+                </article>
+              </Reveal>
+            ))}
+          </div>
+
+          <p className="mt-6 rounded-2xl border border-mint/20 bg-mint/[0.06] p-4 text-sm leading-relaxed text-paper/70 sm:text-base">
+            Sarvam writes the words and creative direction. AutoAd then
+            renders the photo poster in your browser and the fast multi-scene
+            MP4 on the server with FFmpeg, using the selected voiceover as
+            audio. Optional product pages add only confirmed public details,
+            and social links stay as context you provide.
+          </p>
+        </div>
+      </section>
 
       <section
         id="who-its-for"
@@ -817,8 +899,9 @@ function LandingPage() {
                 </h3>
                 <p className="mt-4 text-sm leading-relaxed text-paper/65">
                   Add one product photo to draw a square image ad in one of
-                  three templates, or create a 9:16 MP4 with a slow zoom and
-                  your voiceover.
+                  three templates, or create a fast-paced 9:16 MP4 with
+                  alternating zoom, multiple text beats and your selected
+                  voiceover.
                 </p>
                 <div className="mt-7 grid grid-cols-[1.2fr_0.8fr] gap-3">
                   <div className="relative aspect-square overflow-hidden rounded-2xl bg-paper p-3 text-ink">
@@ -941,9 +1024,11 @@ function LandingPage() {
               </h2>
             </div>
             <p className="max-w-xl text-base leading-relaxed text-ink-soft lg:pb-2 lg:text-lg">
-              Choose an output language once in your project profile. The ideas,
-              captions, script, voiceover and the text on your image and video
-              ads follow it, with Noto fonts for Indian scripts.
+              Choose an ad language once in your project profile. The ideas,
+              captions, script and the text on your image and video ads follow
+              it, with Noto fonts for Indian scripts. The interface stays in
+              English. Voiceover audio is available in 11 languages; Maithili
+              supports text and voice input.
             </p>
           </Reveal>
 
@@ -951,10 +1036,10 @@ function LandingPage() {
             <Reveal>
               <div className="flex items-end gap-5">
                 <span className="font-condensed text-[9rem] leading-[0.72] text-cobalt sm:text-[13rem] lg:text-[16rem]">
-                  11
+                  12
                 </span>
                 <span className="pb-2 font-mono text-[0.62rem] leading-relaxed tracking-[0.12em] text-ink-soft uppercase sm:pb-4">
-                  Output
+                  Ad
                   <br />
                   languages
                   <br />
@@ -963,7 +1048,9 @@ function LandingPage() {
               </div>
               <p className="mt-4 max-w-xs border-t border-ink/15 pt-4 text-xs leading-relaxed text-ink-soft sm:text-sm">
                 English and Hindi are verified first. Voice and writing are
-                powered by Sarvam AI; the interface stays in English.
+                powered by Sarvam AI; the interface stays in English. Maithili
+                supports ad text and voice input; Bulbul voiceover covers 11
+                languages.
               </p>
             </Reveal>
 

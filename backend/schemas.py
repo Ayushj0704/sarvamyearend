@@ -15,14 +15,17 @@ from .config import (
     MAX_IDEA_TITLE_CHARS,
     MAX_OCCASION_CHARS,
     MAX_PRICES_CHARS,
+    MAX_PRODUCT_INSIGHTS_CHARS,
+    MAX_PRODUCT_LINK_CHARS,
     MAX_PRODUCTS_CHARS,
+    MAX_SOCIAL_LINK_CHARS,
     MAX_PROMPT_HISTORY,
     MAX_REVISION_STYLE_ADS,
     MAX_VOICEOVER_CHARS,
 )
 
 LanguageCode = Literal[
-    "en", "hi", "bn", "gu", "kn", "ml", "mr", "od", "pa", "ta", "te"
+    "en", "hi", "bn", "gu", "kn", "ml", "mr", "od", "pa", "ta", "te", "mai"
 ]
 Tone = Literal["friendly", "playful", "festive", "premium", "simple"]
 
@@ -68,6 +71,19 @@ class VoiceoverRequest(BaseModel):
         return cleaned
 
 
+class ProjectSocialLinks(StrictModel):
+    instagram: str = Field(default="", max_length=MAX_SOCIAL_LINK_CHARS)
+    facebook: str = Field(default="", max_length=MAX_SOCIAL_LINK_CHARS)
+    x: str = Field(default="", max_length=MAX_SOCIAL_LINK_CHARS)
+    youtube: str = Field(default="", max_length=MAX_SOCIAL_LINK_CHARS)
+    website: str = Field(default="", max_length=MAX_SOCIAL_LINK_CHARS)
+
+    @field_validator("instagram", "facebook", "x", "youtube", "website")
+    @classmethod
+    def strip_links(cls, value: str) -> str:
+        return value.strip()
+
+
 class ProjectProfile(StrictModel):
     business_name: str = Field(
         min_length=1, max_length=MAX_BUSINESS_NAME_CHARS
@@ -76,6 +92,9 @@ class ProjectProfile(StrictModel):
     prices: str = Field(default="", max_length=MAX_PRICES_CHARS)
     tone: Tone
     language: LanguageCode
+    product_link: str = Field(default="", max_length=MAX_PRODUCT_LINK_CHARS)
+    product_insights: str = Field(default="", max_length=MAX_PRODUCT_INSIGHTS_CHARS)
+    social_links: ProjectSocialLinks = Field(default_factory=ProjectSocialLinks)
 
     @field_validator("business_name", "products")
     @classmethod
@@ -85,9 +104,9 @@ class ProjectProfile(StrictModel):
             raise ValueError("This field cannot be blank.")
         return cleaned
 
-    @field_validator("prices")
+    @field_validator("prices", "product_link", "product_insights")
     @classmethod
-    def strip_prices(cls, value: str) -> str:
+    def strip_optional_text(cls, value: str) -> str:
         return value.strip()
 
 
@@ -191,6 +210,20 @@ class IdeasResponse(StrictModel):
     ideas: list[AdIdea]
 
 
+class VideoScene(StrictModel):
+    kicker: str = Field(min_length=1, max_length=40)
+    text: str = Field(min_length=1, max_length=180)
+
+
+class CreativeDirection(StrictModel):
+    headline: str = Field(min_length=1, max_length=120)
+    subheadline: str = Field(default="", max_length=240)
+    cta: str = Field(default="", max_length=100)
+    palette: Literal["cobalt", "mint", "amber", "rose", "forest"] = "cobalt"
+    poster_layout: Literal["poster", "frame", "split"] = "poster"
+    video_scenes: list[VideoScene] = Field(min_length=3, max_length=4)
+
+
 class GeneratedAdContent(StrictModel):
     instagram_caption: str = Field(
         min_length=1, max_length=MAX_CONTENT_PIECE_CHARS
@@ -202,3 +235,15 @@ class GeneratedAdContent(StrictModel):
     voiceover_script: str = Field(
         min_length=1, max_length=MAX_CONTENT_PIECE_CHARS
     )
+    creative_direction: CreativeDirection | None = None
+
+class LinkPreviewRequest(StrictModel):
+    url: str = Field(min_length=1, max_length=500)
+
+
+class LinkPreviewResponse(StrictModel):
+    url: str = Field(default="", max_length=500)
+    title: str = Field(default="", max_length=160)
+    description: str = Field(default="", max_length=500)
+    site_name: str = Field(default="", max_length=120)
+    image_url: str = Field(default="", max_length=500)

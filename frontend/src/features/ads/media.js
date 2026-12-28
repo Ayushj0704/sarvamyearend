@@ -341,8 +341,22 @@ export async function waitForFonts() {
   }
 }
 
+export const CREATIVE_PALETTES = Object.freeze({
+  cobalt: { accent: '#5ed8c8', deep: '#0a2f6e', ink: '#0a1b33', paper: '#f2f7f9' },
+  mint: { accent: '#0647a5', deep: '#0e4c45', ink: '#072c28', paper: '#f2f7f9' },
+  amber: { accent: '#f0a23b', deep: '#43220d', ink: '#2b1608', paper: '#fff7ea' },
+  rose: { accent: '#f29ab0', deep: '#5b1b33', ink: '#37101f', paper: '#fff5f7' },
+  forest: { accent: '#c5df61', deep: '#173d2a', ink: '#0c2819', paper: '#f4f8ee' },
+})
+
+function paletteFor(ad) {
+  const name = ad?.creativeDirection?.palette
+  return CREATIVE_PALETTES[name] || CREATIVE_PALETTES.cobalt
+}
+
 function pickAdText(ad) {
   const content = ad?.content ?? {}
+  const direction = ad?.creativeDirection ?? null
   const ideaTitle = String(ad?.idea?.title || '').trim()
   const occasion = String(ad?.occasion || '').trim()
   const caption = String(
@@ -357,10 +371,18 @@ function pickAdText(ad) {
     .replace(/(^|\s)#[^\s#]+/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
+  const headline = String(
+    direction?.headline || ideaTitle || captionWithoutTags || occasion,
+  ).trim()
+  let body = String(
+    direction?.subheadline || captionWithoutTags || caption || occasion,
+  ).trim()
+  if (direction?.headline && body === direction.headline.trim()) body = ''
   return {
     occasion,
-    headline: ideaTitle || captionWithoutTags || occasion,
-    body: captionWithoutTags || caption || occasion,
+    headline,
+    body,
+    cta: String(direction?.cta || '').trim(),
   }
 }
 
@@ -507,7 +529,8 @@ export function drawImageAd(
 
   const fontFamily = getCanvasFontFamily(language)
   const businessName = String(profile?.businessName || '').trim()
-  const { occasion, headline, body } = pickAdText(ad)
+  const { occasion, headline, body, cta } = pickAdText(ad)
+  const palette = paletteFor(ad)
 
   if (templateId === 'frame') {
     drawFrameTemplate(ctx, image, {
@@ -516,6 +539,8 @@ export function drawImageAd(
       occasion,
       headline,
       body,
+      cta,
+      palette,
     })
     return
   }
@@ -526,6 +551,8 @@ export function drawImageAd(
       occasion,
       headline,
       body,
+      cta,
+      palette,
     })
     return
   }
@@ -535,13 +562,15 @@ export function drawImageAd(
     occasion,
     headline,
     body,
+    cta,
+    palette,
   })
 }
 
 function drawPosterTemplate(
   ctx,
   image,
-  { fontFamily, businessName, occasion, headline, body },
+  { fontFamily, businessName, occasion, headline, body, cta, palette },
 ) {
   const { width, height } = ctx.canvas
   drawCoverImage(ctx, image, 0, 0, width, height)
@@ -569,8 +598,8 @@ function drawPosterTemplate(
       fontSize: 25,
       weight: 600,
       maxWidth: 380,
-      bg: 'rgba(94, 216, 200, 0.96)',
-      color: '#0a1b33',
+      bg: palette.accent,
+      color: palette.ink,
       align: 'right',
     })
     if (!occasionPill.width) {
@@ -581,7 +610,7 @@ function drawPosterTemplate(
   const textX = 78
   const textMaxWidth = width - textX * 2
   ctx.save()
-  ctx.fillStyle = '#5ed8c8'
+  ctx.fillStyle = palette.accent
   roundedRect(ctx, textX, height - 566, 98, 12, 6)
   ctx.fill()
   ctx.restore()
@@ -634,19 +663,31 @@ function drawPosterTemplate(
       'rgba(242, 247, 249, 0.9)',
     )
   }
+  if (cta) {
+    drawPill(ctx, cta, textX, height - 108, {
+      fontFamily,
+      fontSize: 28,
+      weight: 700,
+      maxWidth: textMaxWidth - 40,
+      bg: palette.accent,
+      color: palette.ink,
+      paddingX: 26,
+      paddingY: 16,
+    })
+  }
 }
 
 function drawFrameTemplate(
   ctx,
   image,
-  { fontFamily, businessName, occasion, headline, body },
+  { fontFamily, businessName, occasion, headline, body, cta, palette },
 ) {
   const { width, height } = ctx.canvas
-  ctx.fillStyle = '#f2f7f9'
+  ctx.fillStyle = palette.paper
   ctx.fillRect(0, 0, width, height)
 
   ctx.save()
-  ctx.fillStyle = '#5ed8c8'
+  ctx.fillStyle = palette.accent
   ctx.beginPath()
   ctx.arc(width - 96, 104, 210, 0, Math.PI * 2)
   ctx.fill()
@@ -689,14 +730,14 @@ function drawFrameTemplate(
   ctx.save()
   ctx.translate(photoX + photoW - 74, photoY + 36)
   ctx.rotate(0.12)
-  ctx.fillStyle = '#0647a5'
+  ctx.fillStyle = palette.deep
   ctx.fillRect(-48, -18, 96, 36)
   ctx.restore()
 
   const textX = margin + 8
   const textWidth = width - textX - margin - 8
   ctx.save()
-  ctx.fillStyle = '#0647a5'
+  ctx.fillStyle = palette.deep
   roundedRect(ctx, textX, 708, 86, 10, 5)
   ctx.fill()
   ctx.restore()
@@ -730,15 +771,28 @@ function drawFrameTemplate(
     })
     drawLines(ctx, bodyBlock.lines, textX, bodyTop, bodyBlock.fontSize, 1.3, '#41566f')
   }
+  if (cta) {
+    drawPill(ctx, cta, width - margin, height - 74, {
+      fontFamily,
+      fontSize: 25,
+      weight: 700,
+      maxWidth: textWidth - 30,
+      bg: palette.deep,
+      color: palette.paper,
+      align: 'right',
+      paddingX: 22,
+      paddingY: 14,
+    })
+  }
 }
 
 function drawSplitTemplate(
   ctx,
   image,
-  { fontFamily, businessName, occasion, headline, body },
+  { fontFamily, businessName, occasion, headline, body, cta, palette },
 ) {
   const { width, height } = ctx.canvas
-  ctx.fillStyle = '#0a2f6e'
+  ctx.fillStyle = palette.deep
   ctx.fillRect(0, 0, width, height)
 
   ctx.save()
@@ -772,10 +826,10 @@ function drawSplitTemplate(
   }
   if (occasion) {
     ctx.save()
-    ctx.fillStyle = '#5ed8c8'
+    ctx.fillStyle = palette.accent
     roundedRect(ctx, textX, 162, Math.min(panelW, 330), 8, 4)
     ctx.fill()
-    ctx.fillStyle = '#5ed8c8'
+    ctx.fillStyle = palette.accent
     ctx.font = `700 25px ${fontFamily}`
     ctx.textBaseline = 'top'
     ctx.textAlign = 'left'
@@ -826,14 +880,29 @@ function drawSplitTemplate(
   ctx.beginPath()
   ctx.arc(width - 72, height - 72, 46, 0, Math.PI * 2)
   ctx.fill()
-  ctx.fillStyle = '#0647a5'
+  ctx.fillStyle = palette.accent
   ctx.beginPath()
   ctx.arc(width - 72, height - 72, 18, 0, Math.PI * 2)
   ctx.fill()
   ctx.restore()
+  if (cta) {
+    drawPill(ctx, cta, textX, height - 126, {
+      fontFamily,
+      fontSize: 24,
+      weight: 700,
+      maxWidth: panelW,
+      bg: palette.accent,
+      color: palette.ink,
+      paddingX: 18,
+      paddingY: 12,
+    })
+  }
 }
 
-export function drawVideoOverlay(canvas, { ad, profile, language = 'en' }) {
+export function drawVideoOverlay(
+  canvas,
+  { ad, profile, language = 'en', scene = null, sceneIndex = 0, sceneCount = 1 },
+) {
   if (!canvas) return
   canvas.width = VIDEO_AD_WIDTH
   canvas.height = VIDEO_AD_HEIGHT
@@ -843,24 +912,122 @@ export function drawVideoOverlay(canvas, { ad, profile, language = 'en' }) {
 
   const fontFamily = getCanvasFontFamily(language)
   const businessName = String(profile?.businessName || '').trim()
-  const { occasion, headline, body } = pickAdText(ad)
+  const { occasion, headline, body, cta } = pickAdText(ad)
+  const palette = paletteFor(ad)
   const { width, height } = ctx.canvas
 
-  const topShade = ctx.createLinearGradient(0, 0, 0, 230)
-  topShade.addColorStop(0, 'rgba(5, 22, 47, 0.58)')
+  const topShade = ctx.createLinearGradient(0, 0, 0, 260)
+  topShade.addColorStop(0, 'rgba(5, 22, 47, 0.62)')
   topShade.addColorStop(1, 'rgba(5, 22, 47, 0)')
   ctx.fillStyle = topShade
-  ctx.fillRect(0, 0, width, 230)
+  ctx.fillRect(0, 0, width, 260)
 
-  const bottomShade = ctx.createLinearGradient(0, height * 0.46, 0, height)
+  const bottomShade = ctx.createLinearGradient(0, height * 0.36, 0, height)
   bottomShade.addColorStop(0, 'rgba(5, 22, 47, 0)')
-  bottomShade.addColorStop(0.45, 'rgba(5, 22, 47, 0.56)')
-  bottomShade.addColorStop(1, 'rgba(5, 22, 47, 0.93)')
+  bottomShade.addColorStop(0.42, 'rgba(5, 22, 47, 0.62)')
+  bottomShade.addColorStop(1, 'rgba(5, 22, 47, 0.95)')
   ctx.fillStyle = bottomShade
-  ctx.fillRect(0, height * 0.46, width, height * 0.54)
+  ctx.fillRect(0, height * 0.36, width, height * 0.64)
 
+  if (scene) {
+    // Scene cards: bold kicker, huge short line, accent CTA, progress dots.
+    const textX = 48
+    const textMaxWidth = width - textX * 2
+    if (businessName) {
+      drawPill(ctx, businessName, textX, 48, {
+        fontFamily,
+        fontSize: 26,
+        weight: 700,
+        maxWidth: 480,
+        bg: 'rgba(242, 247, 249, 0.94)',
+        color: '#0a1b33',
+        paddingX: 18,
+        paddingY: 11,
+      })
+    }
+    drawPill(ctx, String(scene.kicker || String(sceneIndex + 1)).toUpperCase(), textX, height - 640, {
+      fontFamily,
+      fontSize: 26,
+      weight: 800,
+      maxWidth: 300,
+      bg: palette.accent,
+      color: palette.ink,
+      paddingX: 20,
+      paddingY: 11,
+    })
+
+    ctx.fontWeight = 800
+    ctx.fontFamily = fontFamily
+    const mainBlock = fitTextBlock(ctx, String(scene.text || ''), {
+      maxWidth: textMaxWidth,
+      maxLines: 4,
+      maxSize: 88,
+      minSize: 50,
+      weight: 800,
+      fontFamily,
+      lineHeight: 1.08,
+    })
+    const mainTop = height - 560
+    drawLines(
+      ctx,
+      mainBlock.lines,
+      textX,
+      mainTop,
+      mainBlock.fontSize,
+      1.08,
+      '#f2f7f9',
+    )
+
+    const ctaTop =
+      mainTop + mainBlock.lines.length * mainBlock.fontSize * 1.08 + 30
+    if (cta && sceneIndex === sceneCount - 1 && ctaTop < height - 160) {
+      drawPill(ctx, cta, textX, ctaTop, {
+        fontFamily,
+        fontSize: 28,
+        weight: 800,
+        maxWidth: textMaxWidth - 30,
+        bg: palette.accent,
+        color: palette.ink,
+        paddingX: 24,
+        paddingY: 14,
+      })
+    } else if (sceneIndex === 0 && occasion) {
+      drawPill(ctx, occasion, textX, ctaTop, {
+        fontFamily,
+        fontSize: 24,
+        weight: 700,
+        maxWidth: textMaxWidth - 30,
+        bg: 'rgba(242, 247, 249, 0.92)',
+        color: '#0a1b33',
+        paddingX: 18,
+        paddingY: 10,
+      })
+    }
+
+    // Scene progress dots near the bottom safe area.
+    const dotGap = 22
+    const dotsWidth = (sceneCount - 1) * dotGap
+    const dotStart = width / 2 - dotsWidth / 2
+    for (let index = 0; index < sceneCount; index += 1) {
+      ctx.beginPath()
+      ctx.arc(
+        dotStart + index * dotGap,
+        height - 70,
+        index === sceneIndex ? 8 : 5,
+        0,
+        Math.PI * 2,
+      )
+      ctx.fillStyle =
+        index === sceneIndex ? palette.accent : 'rgba(242, 247, 249, 0.5)'
+      ctx.fill()
+    }
+    return
+  }
+
+  const textX = 48
+  const textMaxWidth = width - textX * 2
   if (businessName) {
-    drawPill(ctx, businessName, 42, 44, {
+    drawPill(ctx, businessName, textX, 48, {
       fontFamily,
       fontSize: 27,
       weight: 700,
@@ -871,17 +1038,14 @@ export function drawVideoOverlay(canvas, { ad, profile, language = 'en' }) {
       paddingY: 12,
     })
   }
-
-  const textX = 48
-  const textMaxWidth = width - textX * 2
   if (occasion) {
-    drawPill(ctx, occasion, textX, height - 590, {
+    drawPill(ctx, occasion, textX, height - 620, {
       fontFamily,
       fontSize: 23,
       weight: 700,
       maxWidth: textMaxWidth - 60,
-      bg: '#5ed8c8',
-      color: '#0a1b33',
+      bg: palette.accent,
+      color: palette.ink,
       paddingX: 18,
       paddingY: 10,
     })
@@ -891,18 +1055,18 @@ export function drawVideoOverlay(canvas, { ad, profile, language = 'en' }) {
   ctx.fontFamily = fontFamily
   const headlineBlock = fitTextBlock(ctx, headline, {
     maxWidth: textMaxWidth,
-    maxLines: 3,
+    maxLines: 4,
     maxSize: 82,
-    minSize: 48,
+    minSize: 46,
     weight: 800,
     fontFamily,
-    lineHeight: 1.12,
+    lineHeight: 1.1,
   })
-  const headlineTop = height - 522
-  drawLines(ctx, headlineBlock.lines, textX, headlineTop, headlineBlock.fontSize, 1.12, '#f2f7f9')
+  const headlineTop = height - 540
+  drawLines(ctx, headlineBlock.lines, textX, headlineTop, headlineBlock.fontSize, 1.1, '#f2f7f9')
 
-  const bodyTop = headlineTop + headlineBlock.lines.length * headlineBlock.fontSize * 1.12 + 20
-  if (bodyTop < height - 120) {
+  const bodyTop = headlineTop + headlineBlock.lines.length * headlineBlock.fontSize * 1.1 + 22
+  if (body && bodyTop < height - 160) {
     ctx.fontWeight = 400
     ctx.fontFamily = fontFamily
     const bodyBlock = fitTextBlock(ctx, body, {
@@ -915,5 +1079,17 @@ export function drawVideoOverlay(canvas, { ad, profile, language = 'en' }) {
       lineHeight: 1.3,
     })
     drawLines(ctx, bodyBlock.lines, textX, bodyTop, bodyBlock.fontSize, 1.3, 'rgba(242, 247, 249, 0.9)')
+  }
+  if (cta) {
+    drawPill(ctx, cta, textX, height - 118, {
+      fontFamily,
+      fontSize: 27,
+      weight: 800,
+      maxWidth: textMaxWidth - 30,
+      bg: palette.accent,
+      color: palette.ink,
+      paddingX: 22,
+      paddingY: 13,
+    })
   }
 }

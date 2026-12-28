@@ -1,11 +1,15 @@
 import { useId, useState } from 'react'
 import { AppLink } from '../../app/router.jsx'
 import Notice from '../../components/Notice.jsx'
+import Spinner from '../../components/Spinner.jsx'
+import { ApiError } from '../../lib/api.js'
+import { requestLinkPreview } from '../ads/api.js'
 import {
   LANGUAGES,
   PROFILE_LIMITS,
   TONES,
   createEmptyProfile,
+  supportsVoiceover,
   validateProfile,
 } from './model.js'
 
@@ -43,6 +47,8 @@ function ProjectForm({
     ...(initialProfile ?? {}),
   }))
   const [errors, setErrors] = useState({})
+  const [linkStatus, setLinkStatus] = useState(null)
+  const [isReadingLink, setIsReadingLink] = useState(false)
 
   function handleChange(event) {
     const { name, value } = event.target
@@ -53,6 +59,80 @@ function ProjectForm({
         delete next[name]
         return next
       })
+    }
+  }
+
+  function handleSocialChange(event) {
+    const { name, value } = event.target
+    setValues((current) => ({
+      ...current,
+      socialLinks: { ...(current.socialLinks ?? {}), [name]: value },
+    }))
+    if (errors.socialLinks) {
+      setErrors((current) => {
+        const next = { ...current }
+        delete next.socialLinks
+        return next
+      })
+    }
+  }
+
+  async function handleReadLink() {
+    const url = (values.productLink ?? '').trim()
+    if (!url) {
+      setErrors((current) => ({
+        ...current,
+        productLink: 'Paste a product or store page link first.',
+      }))
+      return
+    }
+    if (!/^https?:\/\//i.test(url)) {
+      setErrors((current) => ({
+        ...current,
+        productLink: 'Start the link with http:// or https://.',
+      }))
+      return
+    }
+    setIsReadingLink(true)
+    setLinkStatus(null)
+    try {
+      const preview = await requestLinkPreview({ url })
+      const lines = []
+      if (preview?.site_name) lines.push(preview.site_name)
+      if (preview?.title) lines.push(preview.title)
+      if (preview?.description) lines.push(preview.description)
+      const found = lines.join(' - ').slice(0, PROFILE_LIMITS.productInsights)
+      if (!found) {
+        setLinkStatus({
+          tone: 'error',
+          message: 'No public product details were found. Type them manually below.',
+        })
+        return
+      }
+      setValues((current) => ({
+        ...current,
+        productInsights: found,
+      }))
+      setErrors((current) => {
+        const next = { ...current }
+        delete next.productInsights
+        delete next.productLink
+        return next
+      })
+      setLinkStatus({
+        tone: 'success',
+        message: 'Public page details added below. Edit them to keep only what is accurate.',
+      })
+    } catch (error) {
+      setLinkStatus({
+        tone: 'error',
+        message:
+          error instanceof ApiError
+            ? error.message
+            : 'Could not read that link. You can type product details manually.',
+      })
+    } finally {
+      setIsReadingLink(false)
     }
   }
 
@@ -171,6 +251,132 @@ function ProjectForm({
       </div>
 
       <div className="border-t border-ink/10 pt-6">
+        <p className="ui-kicker">Product page and social links (optional)</p>
+        <p className="mt-1 text-sm text-ink-soft">
+          Add a public product page so AutoAd can read its title and
+          description for better ads, posters and videos. Nothing is invented
+          when a page cannot be read.
+        </p>
+
+        <div className="mt-4">
+          <label
+            htmlFor={fieldId('productLink')}
+            className="block text-sm font-semibold text-ink"
+          >
+            Product or store link
+          </label>
+          <div className="mt-2 flex flex-col gap-2 sm:flex-row">
+            <input
+              id={fieldId('productLink')}
+              name="productLink"
+              type="url"
+              inputMode="url"
+              value={values.productLink}
+              onChange={handleChange}
+              maxLength={PROFILE_LIMITS.productLink}
+              placeholder="https://your-shop.example/product"
+              aria-invalid={errors.productLink ? 'true' : undefined}
+              aria-describedby={describedBy('productLink')}
+              className={fieldClass(errors.productLink)}
+            />
+            <button
+              type="button"
+              onClick={handleReadLink}
+              disabled={isReadingLink}
+              className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-full border border-ink/15 bg-white px-5 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-paper-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-wait disabled:opacity-60"
+            >
+              {isReadingLink ? <Spinner className="h-4 w-4" /> : null}
+              {isReadingLink ? 'Reading page' : 'Read page details'}
+            </button>
+          </div>
+          <p id={helpId('productLink')} className="mt-1 text-sm text-ink-soft">
+            Only public pages on standard web ports. Private and local
+            addresses are blocked.
+          </p>
+          <FieldError id={errorId('productLink')}>{errors.productLink}</FieldError>
+        </div>
+
+        {linkStatus ? (
+          <div className="mt-3">
+            <Notice
+              tone={linkStatus.tone === 'success' ? 'success' : 'error'}
+              onDismiss={() => setLinkStatus(null)}
+            >
+              {linkStatus.message}
+            </Notice>
+          </div>
+        ) : null}
+
+        <div className="mt-4">
+          <label
+            htmlFor={fieldId('productInsights')}
+            className="block text-sm font-semibold text-ink"
+          >
+            Product details for ads
+          </label>
+          <p id={helpId('productInsights')} className="mt-1 text-sm text-ink-soft">
+            Confirmed details from the link, or type your own. Used as context
+            for ideas, captions, posters and video text.
+          </p>
+          <textarea
+            id={fieldId('productInsights')}
+            name="productInsights"
+            value={values.productInsights}
+            onChange={handleChange}
+            maxLength={PROFILE_LIMITS.productInsights}
+            rows={3}
+            placeholder="e.g. Hand-poured soy wax, jasmine scent, reusable glass jar"
+            aria-invalid={errors.productInsights ? 'true' : undefined}
+            aria-describedby={describedBy('productInsights')}
+            className={`mt-3 resize-y ${fieldClass(errors.productInsights)}`}
+          />
+          <FieldError id={errorId('productInsights')}>
+            {errors.productInsights}
+          </FieldError>
+        </div>
+
+        <details className="mt-4 rounded-2xl border border-ink/10 bg-paper-light/50 p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-ink">
+            Social links
+          </summary>
+          <p className="mt-2 text-sm text-ink-soft">
+            Optional links you want ads to reference. AutoAd stores links as
+            context and does not log in to or scrape private profiles.
+          </p>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            {[
+              ['instagram', 'Instagram link'],
+              ['facebook', 'Facebook link'],
+              ['x', 'X link'],
+              ['youtube', 'YouTube link'],
+              ['website', 'Website link'],
+            ].map(([key, label]) => (
+              <div key={key}>
+                <label
+                  htmlFor={fieldId(`social-${key}`)}
+                  className="block text-xs font-semibold text-ink-soft"
+                >
+                  {label}
+                </label>
+                <input
+                  id={fieldId(`social-${key}`)}
+                  name={key}
+                  type="url"
+                  inputMode="url"
+                  value={values.socialLinks?.[key] ?? ''}
+                  onChange={handleSocialChange}
+                  maxLength={PROFILE_LIMITS.socialLink}
+                  placeholder="https://"
+                  className={`mt-1.5 ${fieldClass(errors.socialLinks)}`}
+                />
+              </div>
+            ))}
+          </div>
+          <FieldError id={errorId('socialLinks')}>{errors.socialLinks}</FieldError>
+        </details>
+      </div>
+
+      <div className="border-t border-ink/10 pt-6">
         <p className="ui-kicker">Ad defaults</p>
       </div>
 
@@ -211,7 +417,9 @@ function ProjectForm({
             Ad language
           </label>
           <p id={helpId('language')} className="mt-1 text-sm text-ink-soft">
-            Used for ideas, captions, scripts and voiceover.
+            Used for ads: ideas, captions, scripts, posters and video text.
+            The AutoAd app interface stays in English. Voiceover audio uses
+            Sarvam Bulbul and is not available for Maithili yet.
           </p>
           <select
             id={fieldId('language')}
@@ -229,6 +437,13 @@ function ProjectForm({
             ))}
           </select>
           <FieldError id={errorId('language')}>{errors.language}</FieldError>
+          {errors.language ? null : values.language === 'mai' || !supportsVoiceover(values.language) ? (
+            <p className="mt-2 rounded-xl bg-mint/25 px-3 py-2 text-xs leading-relaxed text-ink-soft">
+              Maithili works for ad text and voice input. Generated voiceover
+              audio is not available yet because Sarvam Bulbul does not support
+              Maithili speech synthesis.
+            </p>
+          ) : null}
         </div>
       </div>
 

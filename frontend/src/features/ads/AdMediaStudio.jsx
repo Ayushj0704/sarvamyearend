@@ -29,7 +29,6 @@ import {
 import {
   CAPTION_LIMIT,
   HANDLE_LIMIT,
-  buildCanvaLink,
   buildCompletePostText,
   buildWhatsAppShareUrl,
   buildXShareUrl,
@@ -181,7 +180,23 @@ function AdMediaStudio({
   const [photoBusy, setPhotoBusy] = useState(false)
   const [storageNotice, setStorageNotice] = useState('')
   const [restoringMedia, setRestoringMedia] = useState(Boolean(projectId))
-  const [templateId, setTemplateId] = useState(IMAGE_AD_TEMPLATES[0].id)
+  const suggestedLayout = ad?.creativeDirection?.posterLayout
+  const suggestedTemplateId = IMAGE_AD_TEMPLATES.some(
+    (item) => item.id === suggestedLayout,
+  )
+    ? suggestedLayout
+    : null
+  const [templateState, setTemplateState] = useState(() => ({
+    id: suggestedTemplateId || IMAGE_AD_TEMPLATES[0].id,
+    suggested: suggestedTemplateId,
+  }))
+  if (templateState.suggested !== suggestedTemplateId) {
+    setTemplateState((current) => ({
+      id: suggestedTemplateId || current.id,
+      suggested: suggestedTemplateId,
+    }))
+  }
+  const templateId = templateState.id
   const [imageReady, setImageReady] = useState(false)
   const [imageError, setImageError] = useState('')
   const [imageBusy, setImageBusy] = useState(false)
@@ -459,7 +474,10 @@ function AdMediaStudio({
                 (item) => item.id === savedFinal.templateId,
               )
             ) {
-              setTemplateId(savedFinal.templateId)
+              setTemplateState((current) => ({
+                ...current,
+                id: savedFinal.templateId,
+              }))
             }
             if (savedFinal.format === 'image' && finalImageEntry?.blob) {
               const url = makeTempUrl(finalImageEntry.blob)
@@ -738,7 +756,6 @@ function AdMediaStudio({
 
   async function handleOpenImageInCanva() {
     if (disabled || imageBusy || !photo) return
-    const opened = openExternalUrl(buildCanvaLink('image'))
     setImageBusy(true)
     setImageNotice(null)
     try {
@@ -750,25 +767,16 @@ function AdMediaStudio({
       if (!downloaded) {
         setImageNotice({
           tone: 'error',
-          message: opened
-            ? 'Opened Canva, but the image could not be downloaded. Use Download PNG and upload it in Canva.'
-            : 'Could not download the image or open Canva. Allow pop-ups for AutoAd and try again.',
-        })
-        return
-      }
-      if (!opened) {
-        setImageNotice({
-          tone: 'error',
           message:
-            'Your image was downloaded and the post text was copied, but Canva could not open in a new tab. Allow pop-ups for AutoAd, then visit canva.com/create.',
+            'Could not download the image for Canva. Use Download PNG, then upload it in Canva.',
         })
         return
       }
       setImageNotice({
         tone: 'info',
         message: copied
-          ? 'Opened Canva in a new tab. Your image was downloaded and the post text was copied. Upload the image or paste it into a Canva design.'
-          : 'Opened Canva in a new tab. Your image was downloaded. Upload it into a Canva design to edit.',
+          ? 'Canva handoff: image downloaded and caption copied. Direct loading into an editable Canva canvas needs Canva Connect API credentials, which are not configured. Upload the PNG in Canva to edit it.'
+          : 'Canva handoff: image downloaded. Direct loading into an editable Canva canvas needs Canva Connect API credentials, which are not configured. Upload the PNG in Canva to edit it.',
       })
     } catch (caught) {
       setImageNotice({
@@ -853,14 +861,50 @@ function AdMediaStudio({
     }
   }
 
-  async function drawOverlayBlob() {
-    const canvas = document.createElement('canvas')
-    drawVideoOverlay(canvas, {
-      ad,
-      profile,
-      language: ad?.language,
-    })
-    return canvasToBlob(canvas, 'image/png')
+  function videoScenes() {
+    const planned = ad?.creativeDirection?.videoScenes
+    if (Array.isArray(planned) && planned.length >= 3) {
+      return planned.slice(0, 4)
+    }
+    const headline = String(
+      ad?.idea?.title || ad?.content?.instagramCaption || ad?.occasion || '',
+    )
+      .replace(/(^|\s)#[^\s#]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    const subhead = String(
+      ad?.content?.whatsappMessage || ad?.content?.voiceoverScript || '',
+    )
+      .replace(/\s+/g, ' ')
+      .trim()
+    const close = String(
+      ad?.content?.voiceoverScript || ad?.content?.instagramCaption || '',
+    )
+      .replace(/\s+/g, ' ')
+      .trim()
+    return [
+      { kicker: '01', text: headline || ad?.occasion || 'Your ad' },
+      { kicker: '02', text: subhead || headline || ad?.occasion || 'Your product' },
+      { kicker: '03', text: close || subhead || headline || ad?.occasion || 'Shop now' },
+    ]
+  }
+
+  async function drawOverlayBlobs() {
+    const scenes = videoScenes()
+    const blobs = []
+    for (let index = 0; index < scenes.length; index += 1) {
+      const canvas = document.createElement('canvas')
+      drawVideoOverlay(canvas, {
+        ad,
+        profile,
+        language: ad?.language,
+        scene: scenes[index],
+        sceneIndex: index,
+        sceneCount: scenes.length,
+      })
+      blobs.push(await canvasToBlob(canvas, 'image/png'))
+    }
+    return blobs
   }
 
   async function handleCreateVideo() {
@@ -873,12 +917,12 @@ function AdMediaStudio({
 
     try {
       await waitForFonts()
-      const overlayBlob = await drawOverlayBlob()
+      const overlayBlobs = await drawOverlayBlobs()
       const audioBlob =
         includeVoiceover && voiceoverBlob ? voiceoverBlob : undefined
       const blob = await requestVideoAd({
         photo: photo.file,
-        overlayBlob,
+        overlayBlobs,
         audioBlob,
         signal: controller.signal,
       })
@@ -976,32 +1020,22 @@ function AdMediaStudio({
 
   async function handleOpenVideoInCanva() {
     if (!video.blob || videoBusy) return
-    const opened = openExternalUrl(buildCanvaLink('video'))
     setVideoNotice(null)
     const downloaded = downloadBlob(video.blob, videoFilename)
     const copied = await copyTextToClipboard(currentCompletePostText())
     if (!downloaded) {
       setVideoNotice({
         tone: 'error',
-        message: opened
-          ? 'Opened Canva, but the video could not be downloaded. Use Download MP4 and upload it in Canva.'
-          : 'Could not download the video or open Canva. Allow pop-ups for AutoAd and try again.',
-      })
-      return
-    }
-    if (!opened) {
-      setVideoNotice({
-        tone: 'error',
         message:
-          'Your video was downloaded and the post text was copied, but Canva could not open in a new tab. Allow pop-ups for AutoAd, then visit canva.com/create/videos.',
+          'Could not download the video for Canva. Use Download MP4, then upload it in Canva.',
       })
       return
     }
     setVideoNotice({
       tone: 'info',
       message: copied
-        ? 'Opened Canva in a new tab. Your video was downloaded and the post text was copied. Upload the video into a Canva video design to edit.'
-        : 'Opened Canva in a new tab. Your video was downloaded. Upload it into a Canva video design to edit.',
+        ? 'Canva handoff: video downloaded and caption copied. Direct loading into an editable Canva video timeline needs Canva Connect API credentials, which are not configured. Upload the MP4 in Canva to edit it.'
+        : 'Canva handoff: video downloaded. Direct loading into an editable Canva video timeline needs Canva Connect API credentials, which are not configured. Upload the MP4 in Canva to edit it.',
     })
   }
 
@@ -1457,8 +1491,15 @@ function AdMediaStudio({
             <h3 className="text-sm font-semibold text-ink">Image ad</h3>
             <p className="mt-1 text-sm leading-relaxed text-ink-soft">
               Pick a template, then download, share, or finalize it for a
-              complete post.
+              complete post. Sarvam supplies the headline, supporting line,
+              closing line, palette and suggested layout.
             </p>
+            {ad?.creativeDirection ? (
+              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
+                <span className="ui-tag">Sarvam suggested {ad.creativeDirection.posterLayout}</span>
+                <span className="ui-tag capitalize">{ad.creativeDirection.palette} palette</span>
+              </div>
+            ) : null}
 
             <div
               className="mt-3 grid gap-2"
@@ -1473,7 +1514,10 @@ function AdMediaStudio({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => {
-                      setTemplateId(template.id)
+                      setTemplateState((current) => ({
+                        ...current,
+                        id: template.id,
+                      }))
                       setImageNotice(null)
                     }}
                     disabled={disabled || imageBusy}
@@ -1555,22 +1599,27 @@ function AdMediaStudio({
                 onClick={handleOpenImageInCanva}
                 disabled={disabled || imageBusy || !imageReady}
                 className={SECONDARY_BUTTON}
+                aria-label="Open in Canva"
+                title="Download for Canva"
               >
-                Open in Canva
+                Download for Canva
               </button>
             </div>
             <p className="mt-2 text-xs leading-relaxed text-ink-soft/80">
-              Open in Canva downloads this image and copies your post text,
-              then opens Canva in a new tab so you can upload or paste it into
-              a design.
+              Downloads the PNG and copies your caption. Canva does not
+              currently receive AutoAd designs as editable canvases without
+              Canva Connect API credentials; upload the downloaded file in
+              Canva to edit it.
             </p>
           </div>
 
           <div>
             <h3 className="text-sm font-semibold text-ink">Video ad</h3>
             <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-              Creates a vertical 9:16 MP4 from your photo with a slow zoom and
-              your ad text.
+              Creates a fast-paced vertical 9:16 MP4 from your photo with
+              multiple on-screen beats from the Sarvam creative direction,
+              alternating zooms, and your selected voiceover as the audio
+              track.
             </p>
 
             {voiceoverBlob ? (
@@ -1643,14 +1692,17 @@ function AdMediaStudio({
                     onClick={handleOpenVideoInCanva}
                     disabled={disabled || videoBusy}
                     className={SECONDARY_BUTTON}
+                    aria-label="Open in Canva"
+                    title="Download for Canva"
                   >
-                    Open in Canva
+                    Download for Canva
                   </button>
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-ink-soft/80">
-                  Open in Canva downloads this video and copies your post text,
-                  then opens Canva in a new tab so you can upload it into a
-                  video design.
+                  Downloads the MP4 and copies your caption. Canva does not
+                  currently receive AutoAd videos as editable timelines without
+                  Canva Connect API credentials; upload the downloaded file in
+                  Canva to edit it.
                 </p>
               </div>
             ) : (
@@ -1929,11 +1981,13 @@ function AdMediaStudio({
                   </button>
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-ink-soft/80">
-                  Web apps cannot attach files directly inside every social
-                  network. AutoAd uses your device share sheet when available
-                  and otherwise opens the platform, downloads the finalized
-                  file, and copies the complete caption with your handles so
-                  you can post it there.
+                  Post on socials shares the actual finalized image or video
+                  file through your device share sheet when the browser
+                  supports file sharing. Other platform buttons download the
+                  real PNG or MP4 and copy the complete caption with your
+                  handles before opening the platform; direct unattended
+                  posting needs each platform API credentials and a
+                  public media URL.
                 </p>
               </div>
             </div>

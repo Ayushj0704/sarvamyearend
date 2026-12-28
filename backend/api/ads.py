@@ -33,11 +33,19 @@ def ideas(request: IdeasRequest) -> IdeasResponse:
     return generate_campaign_ideas(request)
 
 
-@router.post("/ad-content", response_model=GeneratedAdContent)
+@router.post(
+    "/ad-content",
+    response_model=GeneratedAdContent,
+    response_model_exclude_none=True,
+)
 def ad_content(request: ContentRequest) -> GeneratedAdContent:
     return generate_ad_content(request)
 
 
-@router.post("/revise-ad", response_model=GeneratedAdContent)
+@router.post(
+    "/revise-ad",
+    response_model=GeneratedAdContent,
+    response_model_exclude_none=True,
+)
 def revise_ad(request: AdRevisionRequest) -> GeneratedAdContent:
     return revise_ad_content(request)

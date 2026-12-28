@@ -21,6 +21,7 @@ async def _read_limited(file: UploadFile, limit: int) -> bytes:
 async def video_ad(
     photo: UploadFile = File(...),
     overlay: UploadFile | None = File(default=None),
+    overlays: list[UploadFile] | None = File(default=None),
     audio: UploadFile | None = File(default=None),
 ) -> Response:
     photo_bytes = await _read_limited(photo, MAX_PHOTO_BYTES)
@@ -49,6 +50,28 @@ async def video_ad(
                 detail="The video text overlay is too large. Please try again.",
             )
 
+    overlay_bytes_list = None
+    if overlays:
+        if len(overlays) > 4:
+            raise HTTPException(
+                status_code=400,
+                detail="A video can use at most 4 text scenes.",
+            )
+        overlay_bytes_list = []
+        for item in overlays:
+            data = await _read_limited(item, MAX_OVERLAY_BYTES)
+            if not data:
+                raise HTTPException(
+                    status_code=400,
+                    detail="The video text overlay was empty. Please try again.",
+                )
+            if len(data) > MAX_OVERLAY_BYTES:
+                raise HTTPException(
+                    status_code=413,
+                    detail="The video text overlay is too large. Please try again.",
+                )
+            overlay_bytes_list.append(data)
+
     audio_bytes = None
     audio_content_type = None
     if audio is not None:
@@ -70,6 +93,7 @@ async def video_ad(
         photo_bytes=photo_bytes,
         photo_content_type=photo.content_type,
         overlay_bytes=overlay_bytes,
+        overlay_bytes_list=overlay_bytes_list,
         audio_bytes=audio_bytes,
         audio_content_type=audio_content_type,
     )

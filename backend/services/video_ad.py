@@ -125,11 +125,43 @@ def _build_filter(has_overlay: bool) -> str:
     return f"{base};[base]format=yuv420p[v]"
 
 
+
+def _build_multi_scene_filter(segment_durations: list[float]) -> str:
+    """Fast-cut vertical motion using one photo and one transparent overlay per beat."""
+    width = VIDEO_WIDTH
+    height = VIDEO_HEIGHT
+    count = len(segment_durations)
+    split_outputs = "".join(f"[p{index}]" for index in range(count))
+    filters = [
+        f"[0:v]scale={width}:{height}:force_original_aspect_ratio=increase:"
+        f"flags=lanczos,crop={width}:{height},split={count}{split_outputs}"
+    ]
+    for index, seconds in enumerate(segment_durations):
+        if index % 2 == 0:
+            zoom = "zoompan=z='min(zoom+0.0025,1.22)'"
+        else:
+            zoom = "zoompan=z='max(1.22-0.004*on,1.0)'"
+        filters.append(
+            f"[p{index}]{zoom}"
+            ":x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)'"
+            f":d=1:s={width}x{height}:fps={VIDEO_FPS},"
+            f"trim=duration={seconds:.3f},setpts=PTS-STARTPTS[b{index}]"
+        )
+        filters.append(
+            f"[b{index}][{index + 1}:v]overlay=0:0:format=auto,"
+            f"fade=t=in:st=0:d=0.14,fade=t=out:st={max(0.0, seconds - 0.16):.3f}:d=0.16,"
+            f"trim=duration={seconds:.3f},setpts=PTS-STARTPTS[s{index}]"
+        )
+    joined = "".join(f"[s{index}]" for index in range(count))
+    filters.append(f"{joined}concat=n={count}:v=1:a=0,format=yuv420p[v]")
+    return ";".join(filters)
+
 def create_video_ad(
     *,
     photo_bytes: bytes,
     photo_content_type: str | None,
     overlay_bytes: bytes | None = None,
+    overlay_bytes_list: list[bytes] | None = None,
     audio_bytes: bytes | None = None,
     audio_content_type: str | None = None,
 ) -> bytes:
@@ -152,13 +184,23 @@ def create_video_ad(
             detail="Choose a JPG, PNG or WebP product photo.",
         )
 
-    if overlay_bytes is not None:
-        if not overlay_bytes:
+    overlays: list[bytes] = []
+    if overlay_bytes_list:
+        overlays = [item for item in overlay_bytes_list if item is not None]
+    elif overlay_bytes is not None:
+        overlays = [overlay_bytes]
+    if len(overlays) > 4:
+        raise HTTPException(
+            status_code=400,
+            detail="A video can use at most 4 text scenes.",
+        )
+    for item in overlays:
+        if not item:
             raise HTTPException(
                 status_code=400,
                 detail="The video text overlay was empty. Please try again.",
             )
-        if len(overlay_bytes) > MAX_OVERLAY_BYTES:
+        if len(item) > MAX_OVERLAY_BYTES:
             raise HTTPException(
                 status_code=413,
                 detail="The video text overlay is too large. Please try again.",
@@ -185,10 +227,11 @@ def create_video_ad(
         photo_path = work_dir / f"photo{photo_suffix}"
         photo_path.write_bytes(photo_bytes)
 
-        overlay_path: Path | None = None
-        if overlay_bytes is not None:
-            overlay_path = work_dir / "overlay.png"
-            overlay_path.write_bytes(overlay_bytes)
+        overlay_paths: list[Path] = []
+        for index, item in enumerate(overlays):
+            path = work_dir / f"overlay-{index}.png"
+            path.write_bytes(item)
+            overlay_paths.append(path)
 
         audio_path: Path | None = None
         if audio_bytes is not None:
@@ -202,6 +245,7 @@ def create_video_ad(
         )
         output_path = work_dir / "autoad-video.mp4"
 
+        multi_scene = len(overlay_paths) > 1
         command = [
             FFMPEG_BIN,
             "-y",
@@ -215,7 +259,7 @@ def create_video_ad(
             "-i",
             str(photo_path),
         ]
-        if overlay_path is not None:
+        for overlay_path in overlay_paths:
             # A looped overlay at matching FPS avoids framesync stalls on stills.
             command.extend(
                 [
@@ -230,11 +274,21 @@ def create_video_ad(
         if audio_path is not None:
             command.extend(["-i", str(audio_path)])
 
-        command.extend(["-filter_complex", _build_filter(overlay_path is not None)])
+        if multi_scene:
+            scene_count = len(overlay_paths)
+            base_seconds = duration / scene_count
+            segment_durations = [
+                base_seconds if index < scene_count - 1 else max(0.1, duration - base_seconds * (scene_count - 1))
+                for index in range(scene_count)
+            ]
+            filter_complex = _build_multi_scene_filter(segment_durations)
+        else:
+            filter_complex = _build_filter(bool(overlay_paths))
+        command.extend(["-filter_complex", filter_complex])
         command.extend(["-map", "[v]"])
 
         if audio_path is not None:
-            audio_input_index = 2 if overlay_path is not None else 1
+            audio_input_index = len(overlay_paths) + 1
             command.extend(
                 [
                     "-map",

@@ -18,8 +18,17 @@ logger = logging.getLogger("autoad")
 
 
 def create_voiceover(script: str, language: str) -> bytes:
+    voice = VOICE_SETTINGS.get(language)
+    if not voice:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Voiceover is not available for Maithili yet. Sarvam Bulbul "
+                "supports 11 languages; Maithili ad text and voice input are "
+                "still available."
+            ),
+        )
     client = get_client()
-    voice = VOICE_SETTINGS[language]
 
     try:
         response = client.text_to_speech.convert(

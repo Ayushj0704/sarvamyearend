@@ -19,6 +19,9 @@ MAX_VOICEOVER_CHARS = 2500
 MAX_BUSINESS_NAME_CHARS = 80
 MAX_PRODUCTS_CHARS = 1200
 MAX_PRICES_CHARS = 500
+MAX_PRODUCT_LINK_CHARS = 500
+MAX_PRODUCT_INSIGHTS_CHARS = 2000
+MAX_SOCIAL_LINK_CHARS = 300
 MAX_OCCASION_CHARS = 500
 MAX_CHANGE_REQUEST_CHARS = 500
 MAX_IDEA_TITLE_CHARS = 160
@@ -56,10 +59,13 @@ LANGUAGE_NAMES = {
     "pa": "Punjabi (Gurmukhi script)",
     "ta": "Tamil (Tamil script)",
     "te": "Telugu (Telugu script)",
+    "mai": "Maithili (Devanagari script)",
 }
 
 # Bulbul v4 Flash supports these 11 BCP-47 language codes. Speakers are
 # dedicated persona IDs from Sarvam's voice catalog where one exists.
+# Maithili (mai) is text/input only; Sarvam Saaras v4 supports mai-IN speech
+# recognition, while Bulbul v4 does not currently offer Maithili speech synthesis.
 VOICE_SETTINGS = {
     "en": {"language_code": "en-IN", "speaker": "simran_en_sales"},
     "hi": {"language_code": "hi-IN", "speaker": "aparna_hi_customer"},

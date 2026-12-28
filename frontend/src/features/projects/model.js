@@ -32,9 +32,16 @@ export const LANGUAGES = Object.freeze([
   { code: 'pa', label: 'ਪੰਜਾਬੀ' },
   { code: 'ta', label: 'தமிழ்' },
   { code: 'te', label: 'తెలుగు' },
+  { code: 'mai', label: 'मैथिली' },
 ])
 export const LANGUAGE_CODES = Object.freeze(LANGUAGES.map((item) => item.code))
 export const DEFAULT_LANGUAGE = 'en'
+export const VOICE_LANGUAGE_CODES = Object.freeze(
+  LANGUAGE_CODES.filter((code) => code !== 'mai'),
+)
+export function supportsVoiceover(code) {
+  return VOICE_LANGUAGE_CODES.includes(code)
+}
 
 export const TONES = Object.freeze([
   { value: 'friendly', label: 'Friendly & warm' },
@@ -50,6 +57,9 @@ export const PROFILE_LIMITS = Object.freeze({
   businessName: 80,
   products: 1200,
   prices: 500,
+  productLink: 500,
+  productInsights: 2000,
+  socialLink: 300,
 })
 
 export const AD_LIMITS = Object.freeze({
@@ -120,6 +130,63 @@ export function createEmptyProfile() {
     prices: '',
     tone: DEFAULT_TONE,
     language: DEFAULT_LANGUAGE,
+    productLink: '',
+    productInsights: '',
+    socialLinks: createEmptySocialLinks(),
+  }
+}
+
+export function createEmptySocialLinks() {
+  return {
+    instagram: '',
+    facebook: '',
+    x: '',
+    youtube: '',
+    website: '',
+  }
+}
+
+function normalizeSocialLinks(input) {
+  const raw = isRecord(input) ? input : {}
+  return {
+    instagram: clipText(raw.instagram, PROFILE_LIMITS.socialLink),
+    facebook: clipText(raw.facebook, PROFILE_LIMITS.socialLink),
+    x: clipText(raw.x, PROFILE_LIMITS.socialLink),
+    youtube: clipText(raw.youtube, PROFILE_LIMITS.socialLink),
+    website: clipText(raw.website, PROFILE_LIMITS.socialLink),
+  }
+}
+
+export function normalizeCreativeDirection(input) {
+  if (!isRecord(input)) return null
+  const headline = clipText(input.headline, 120)
+  if (!headline) return null
+  const palettes = ['cobalt', 'mint', 'amber', 'rose', 'forest']
+  const layouts = ['poster', 'frame', 'split']
+  const scenes = Array.isArray(input.videoScenes)
+    ? input.videoScenes
+    : Array.isArray(input.video_scenes)
+      ? input.video_scenes
+      : []
+  const videoScenes = scenes
+    .map((scene) => ({
+      kicker: clipText(scene?.kicker, 40),
+      text: clipText(scene?.text, 180),
+    }))
+    .filter((scene) => scene.kicker && scene.text)
+    .slice(0, 4)
+  if (videoScenes.length < 3) return null
+  return {
+    headline,
+    subheadline: clipText(input.subheadline, 240),
+    cta: clipText(input.cta, 100),
+    palette: palettes.includes(input.palette) ? input.palette : 'cobalt',
+    posterLayout: layouts.includes(input.posterLayout)
+      ? input.posterLayout
+      : layouts.includes(input.poster_layout)
+        ? input.poster_layout
+        : 'poster',
+    videoScenes,
   }
 }
 
@@ -134,6 +201,9 @@ export function validateProfile(input) {
   const prices = asText(raw.prices)
   const tone = asText(raw.tone)
   const language = asText(raw.language)
+  const productLink = asText(raw.productLink)
+  const productInsights = asText(raw.productInsights)
+  const socialLinks = normalizeSocialLinks(raw.socialLinks)
   const errors = {}
 
   if (!businessName) {
@@ -152,6 +222,21 @@ export function validateProfile(input) {
     errors.prices = `Keep prices under ${PROFILE_LIMITS.prices} characters.`
   }
 
+  if (productLink.length > PROFILE_LIMITS.productLink) {
+    errors.productLink = `Keep the product link under ${PROFILE_LIMITS.productLink} characters.`
+  } else if (productLink && !/^https?:\/\//i.test(productLink)) {
+    errors.productLink = 'Start the link with http:// or https://.'
+  }
+  if (productInsights.length > PROFILE_LIMITS.productInsights) {
+    errors.productInsights = `Keep product details under ${PROFILE_LIMITS.productInsights} characters.`
+  }
+  for (const value of Object.values(socialLinks)) {
+    if (value.length > PROFILE_LIMITS.socialLink) {
+      errors.socialLinks = 'Keep each social link under 300 characters.'
+      break
+    }
+  }
+
   if (!TONE_VALUES.includes(tone)) {
     errors.tone = 'Choose a tone for your business.'
   }
@@ -165,7 +250,16 @@ export function validateProfile(input) {
     valid,
     errors,
     profile: valid
-      ? { businessName, products, prices, tone, language }
+      ? {
+          businessName,
+          products,
+          prices,
+          tone,
+          language,
+          productLink,
+          productInsights,
+          socialLinks,
+        }
       : null,
   }
 }
@@ -188,6 +282,9 @@ export function normalizeProfile(input) {
     language: LANGUAGE_CODES.includes(raw.language)
       ? raw.language
       : DEFAULT_LANGUAGE,
+    productLink: clipText(raw.productLink, PROFILE_LIMITS.productLink),
+    productInsights: clipText(raw.productInsights, PROFILE_LIMITS.productInsights),
+    socialLinks: normalizeSocialLinks(raw.socialLinks),
   }
 }
 
@@ -277,6 +374,7 @@ export function normalizeSavedAd(
     language: LANGUAGE_CODES.includes(input.language)
       ? input.language
       : DEFAULT_LANGUAGE,
+    creativeDirection: normalizeCreativeDirection(input.creativeDirection),
   }
 }
 
@@ -306,6 +404,7 @@ export function createSavedAd(
     language: LANGUAGE_CODES.includes(raw.language)
       ? raw.language
       : DEFAULT_LANGUAGE,
+    creativeDirection: normalizeCreativeDirection(raw.creativeDirection),
   }
 }
 

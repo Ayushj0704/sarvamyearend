@@ -9,7 +9,9 @@ import {
   AD_LIMITS,
   getLanguageLabel,
   getToneLabel,
+  supportsVoiceover,
 } from '../../projects/model.js'
+import CreativeKit from '../CreativeKit.jsx'
 import {
   requestAdContent,
   requestIdeas,
@@ -55,17 +57,6 @@ function StepIndicator({ stage }) {
         )
       })}
     </ol>
-  )
-}
-
-function ResultCard({ title, text }) {
-  return (
-    <section className="ui-card ui-piece-card rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6">
-      <h2 className="ui-kicker">{title}</h2>
-      <p className="mt-3 text-base leading-relaxed break-words whitespace-pre-wrap text-ink">
-        {text}
-      </p>
-    </section>
   )
 }
 
@@ -346,6 +337,7 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
         idea: chosenIdea,
         content,
         language: profile.language,
+        creativeDirection: content.creativeDirection,
       })
       const saved = onSaveStore(result.store)
       if (!saved.ok) {
@@ -710,24 +702,82 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
             </div>
           </section>
 
-          <div className="mt-4 grid gap-4">
-            <ResultCard title="Instagram caption" text={content.instagramCaption} />
-            <ResultCard title="WhatsApp message" text={content.whatsappMessage} />
-            <ResultCard title="Video script" text={content.videoScript} />
-            <ResultCard
-              title="Voiceover script"
-              text={content.voiceoverScript}
+          <div className="mt-4">
+            <CreativeKit
+              content={content}
+              businessName={profile.businessName}
+              languageLabel={getLanguageLabel(profile.language)}
+              voiceoverSupported={supportsVoiceover(profile.language)}
             />
           </div>
 
-          <section className="ui-card ui-card-accent mt-4 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6">
-            <h2 className="ui-kicker">Voiceover</h2>
-            <p className="mt-2 text-base leading-relaxed text-ink-soft">
-              Create the spoken version in {getLanguageLabel(profile.language)}.
-            </p>
+          {content.creativeDirection ? (
+            <section className="ui-card mt-4 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="ui-kicker">Sarvam creative direction</p>
+                  <h2 className="mt-1 text-lg font-semibold tracking-tight text-ink">
+                    {content.creativeDirection.headline}
+                  </h2>
+                  {content.creativeDirection.subheadline ? (
+                    <p className="mt-1 text-sm leading-relaxed text-ink-soft">
+                      {content.creativeDirection.subheadline}
+                    </p>
+                  ) : null}
+                </div>
+                <span className="ui-tag capitalize">
+                  {content.creativeDirection.palette} palette,{' '}
+                  {content.creativeDirection.posterLayout} poster
+                </span>
+              </div>
+              <ol className="mt-4 grid gap-2 sm:grid-cols-3">
+                {content.creativeDirection.videoScenes.map((scene, index) => (
+                  <li
+                    key={`${index}-${scene.kicker}`}
+                    className="rounded-xl border border-ink/10 bg-paper-light/60 p-3"
+                  >
+                    <span className="text-[11px] font-semibold tracking-[0.14em] text-cobalt uppercase">
+                      {scene.kicker}
+                    </span>
+                    <p className="mt-1 text-sm leading-snug text-ink">
+                      {scene.text}
+                    </p>
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-3 text-xs leading-relaxed text-ink-soft">
+                Sarvam wrote this direction from your saved facts. The poster
+                and fast multi-scene video are rendered from it in AutoAd.
+              </p>
+            </section>
+          ) : null}
 
-            {voiceover.status === 'ready' && voiceover.url ? (
+          <section className="ui-card ui-voice-studio mt-4 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="ui-kicker">Voiceover studio</h2>
+                <p className="mt-2 text-base leading-relaxed text-ink-soft">
+                  Create the spoken version in {getLanguageLabel(profile.language)}.
+                  This audio becomes the soundtrack of your video ad.
+                </p>
+              </div>
+              <span className="ui-voice-studio-badge">Sarvam Bulbul</span>
+            </div>
+
+            {!supportsVoiceover(profile.language) ? (
+              <div className="mt-4">
+                <Notice tone="info">
+                  Voiceover audio is not available for Maithili yet. You can
+                  still write Maithili ad text, record voice input and create a
+                  silent motion video.
+                </Notice>
+              </div>
+            ) : voiceover.status === 'ready' && voiceover.url ? (
               <div className="mt-4 space-y-3">
+                <div className="ui-voice-ready">
+                  <span className="ui-voice-ready-dot" aria-hidden="true" />
+                  <span>Voiceover ready - WAV audio</span>
+                </div>
                 <audio
                   controls
                   src={voiceover.url}
@@ -753,7 +803,7 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
                   {isVoiceoverLoading ? (
                     <>
                       <Spinner />
-                      Creating voiceover…
+                      Creating voiceover...
                     </>
                   ) : voiceover.status === 'error' ? (
                     'Try voiceover again'

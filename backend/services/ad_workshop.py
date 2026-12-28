@@ -101,7 +101,15 @@ Return these four complete pieces:
 - video_script: a simple 15-20 second video script in 3-5 short numbered scene lines about the chosen idea. Each line describes what the camera shows and any short on-screen text. Use only the saved project's real details and easy-to-shoot scenes; no technical jargon, no claims, no placeholders. Write the scene lines in the requested language.
 - voiceover_script: a natural spoken script of about 20-40 words (10-15 seconds) that matches the chosen idea and can be read over the video. Plain sentences only: no emojis, hashtags, headings, scene directions, or speaker labels.
 
-Every field must contain the full, finished, ready-to-share copy. Never output "...", an empty string, "TBD", or any placeholder text. No markdown headings, labels, or explanations."""
+Also return creative_direction as an art direction brief for this same ad, using only facts already present in the chosen idea, ad copy and saved profile:
+- headline: a short, strong poster headline of 2 to 7 words in __LANGUAGE_NAME__ that captures the chosen idea without adding new facts or claims.
+- subheadline: one short supporting line from the saved facts, or an empty string if there is nothing truthful to add.
+- cta: a short closing line or call to action that is already supported by the owner's facts, or an empty string if none is supported.
+- palette: choose one of cobalt, mint, amber, rose, forest to suit the occasion and product mood.
+- poster_layout: choose poster, frame or split based on the headline length and product type.
+- video_scenes: 3 or 4 fast-paced on-screen beats for a vertical video, each with a short kicker (for example Hook, Product, Detail, CTA, written in __LANGUAGE_NAME__) and one brief line of on-screen text of at most 12 words in __LANGUAGE_NAME__. Use only saved facts and the chosen idea. The scenes must be different from each other and move from attention-grabbing opening to product to closing line. Never add prices, discounts, guarantees or claims the owner did not state.
+
+Every field must contain the full, finished, ready-to-share copy. Never output "...", an empty string (except subheadline or cta when nothing truthful is supported), "TBD", or any placeholder text. No markdown headings, labels, or explanations."""
 
 REVISION_SYSTEM_PROMPT = f"""You revise an existing saved ad for a small business in India based on the owner's requested change.
 
@@ -113,7 +121,7 @@ If the change request asks for something that breaks the truth rules (for exampl
 
 Write every field entirely in __LANGUAGE_NAME__. Use a __TONE_LABEL__ tone: __TONE_GUIDANCE__
 
-Return all four complete, finished pieces for the revised ad:
+Return all four complete, finished pieces and refresh creative_direction for the revised ad, using only saved facts and the revised copy. For creative_direction return: a short poster headline of 2 to 7 words in __LANGUAGE_NAME__; an optional subheadline from saved facts (empty string if none); an optional supported cta (empty string if none); palette as one of cobalt, mint, amber, rose, forest; poster_layout as one of poster, frame, split; and 3 or 4 fast video_scenes, each with a short kicker in __LANGUAGE_NAME__ and at most 12 words of on-screen text in __LANGUAGE_NAME__. Never add prices, discounts, guarantees or claims the owner did not state.
 - instagram_caption: 1-3 short, engaging lines for Instagram about the same chosen idea, updated according to the change request. Use at most 2 emojis and 3-6 relevant hashtags at the end where natural.
 - whatsapp_message: a friendly, conversational message of 2-4 short lines about the same chosen idea, updated according to the change request. Use at most 2 emojis. Include a call to action only if the owner stated one; otherwise a light general line like "Get in touch to know more." is fine, as long as it does not invent how, where, or how fast to respond.
 - video_script: a simple 15-20 second video script in 3-5 short numbered scene lines about the same chosen idea, updated according to the change request. Each line describes what the camera shows and any short on-screen text. Use only the saved project's real details and easy-to-shoot scenes; no technical jargon, no claims, no placeholders. Write the scene lines in the requested language.
@@ -180,12 +188,71 @@ CONTENT_SCHEMA = {
             "type": "string",
             "description": "Short spoken voiceover script in the requested language.",
         },
+        "creative_direction": {
+            "type": "object",
+            "description": "Grounded poster and video art direction for this ad.",
+            "properties": {
+                "headline": {
+                    "type": "string",
+                    "description": "Short poster headline in the requested language.",
+                },
+                "subheadline": {
+                    "type": "string",
+                    "description": "Short supporting line from saved facts, or an empty string.",
+                },
+                "cta": {
+                    "type": "string",
+                    "description": "Short closing line or call to action, or an empty string.",
+                },
+                "palette": {
+                    "type": "string",
+                    "enum": ["cobalt", "mint", "amber", "rose", "forest"],
+                    "description": "Visual palette for the poster and video.",
+                },
+                "poster_layout": {
+                    "type": "string",
+                    "enum": ["poster", "frame", "split"],
+                    "description": "Best poster layout for this ad.",
+                },
+                "video_scenes": {
+                    "type": "array",
+                    "minItems": 3,
+                    "maxItems": 4,
+                    "description": "Fast-paced on-screen beats for the vertical video.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "kicker": {
+                                "type": "string",
+                                "description": "Short scene label in the requested language.",
+                            },
+                            "text": {
+                                "type": "string",
+                                "description": "Brief on-screen text in the requested language.",
+                            },
+                        },
+                        "required": ["kicker", "text"],
+                        "additionalProperties": False,
+                    },
+                },
+            },
+            "required": [
+                "headline",
+                "subheadline",
+                "cta",
+                "palette",
+                "poster_layout",
+                "video_scenes",
+            ],
+            "additionalProperties": False,
+        },
     },
     "required": [
         "instagram_caption",
         "whatsapp_message",
         "video_script",
         "voiceover_script",
+        "creative_direction",
     ],
     "additionalProperties": False,
 }
@@ -508,11 +575,30 @@ def generate_ad_content(request: ContentRequest) -> GeneratedAdContent:
             detail="Sarvam returned the ad in an unexpected format. Please try again.",
         ) from None
 
+    creative_direction = generated.creative_direction
+    if creative_direction is not None:
+        creative_direction = creative_direction.model_copy(
+            update={
+                "headline": creative_direction.headline.strip(),
+                "subheadline": creative_direction.subheadline.strip(),
+                "cta": creative_direction.cta.strip(),
+                "video_scenes": [
+                    scene.model_copy(
+                        update={
+                            "kicker": scene.kicker.strip(),
+                            "text": scene.text.strip(),
+                        }
+                    )
+                    for scene in creative_direction.video_scenes
+                ],
+            }
+        )
     cleaned = GeneratedAdContent(
         instagram_caption=generated.instagram_caption.strip(),
         whatsapp_message=generated.whatsapp_message.strip(),
         video_script=generated.video_script.strip(),
         voiceover_script=generated.voiceover_script.strip(),
+        creative_direction=creative_direction,
     )
     if any(
         _is_placeholder(value)
@@ -575,11 +661,30 @@ def revise_ad_content(request: AdRevisionRequest) -> GeneratedAdContent:
             ),
         ) from None
 
+    creative_direction = generated.creative_direction
+    if creative_direction is not None:
+        creative_direction = creative_direction.model_copy(
+            update={
+                "headline": creative_direction.headline.strip(),
+                "subheadline": creative_direction.subheadline.strip(),
+                "cta": creative_direction.cta.strip(),
+                "video_scenes": [
+                    scene.model_copy(
+                        update={
+                            "kicker": scene.kicker.strip(),
+                            "text": scene.text.strip(),
+                        }
+                    )
+                    for scene in creative_direction.video_scenes
+                ],
+            }
+        )
     cleaned = GeneratedAdContent(
         instagram_caption=generated.instagram_caption.strip(),
         whatsapp_message=generated.whatsapp_message.strip(),
         video_script=generated.video_script.strip(),
         voiceover_script=generated.voiceover_script.strip(),
+        creative_direction=creative_direction,
     )
     if any(
         _is_placeholder(value)

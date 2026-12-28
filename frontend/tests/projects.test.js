@@ -11,7 +11,9 @@ import {
   createProject,
   createSavedAd,
   getLanguageLabel,
+  normalizeCreativeDirection,
   normalizeStore,
+  supportsVoiceover,
   validateProfile,
 } from '../src/features/projects/model.js'
 import {
@@ -88,6 +90,15 @@ test('profile defaults and strict validation', () => {
     prices: '',
     tone: 'friendly',
     language: 'en',
+    productLink: '',
+    productInsights: '',
+    socialLinks: {
+      instagram: '',
+      facebook: '',
+      x: '',
+      youtube: '',
+      website: '',
+    },
   })
 
   const empty = validateProfile({})
@@ -127,13 +138,22 @@ test('profile defaults and strict validation', () => {
     prices: 'Gift set ₹499',
     tone: 'friendly',
     language: 'en',
+    productLink: '',
+    productInsights: '',
+    socialLinks: {
+      instagram: '',
+      facebook: '',
+      x: '',
+      youtube: '',
+      website: '',
+    },
   })
 })
 
 test('supported languages cover English, Hindi and the other Sarvam languages', () => {
   assert.deepEqual(
     LANGUAGES.map((item) => item.code),
-    ['en', 'hi', 'bn', 'gu', 'kn', 'ml', 'mr', 'od', 'pa', 'ta', 'te'],
+    ['en', 'hi', 'bn', 'gu', 'kn', 'ml', 'mr', 'od', 'pa', 'ta', 'te', 'mai'],
   )
   assert.equal(getLanguageLabel('ta'), 'தமிழ்')
   const tamil = validateProfile({ ...VALID_PROFILE, language: 'ta' })
@@ -157,6 +177,15 @@ test('createProject creates a clean project and rejects incomplete profiles', ()
       prices: 'Gift set ₹499',
       tone: 'friendly',
       language: 'en',
+      productLink: '',
+      productInsights: '',
+      socialLinks: {
+        instagram: '',
+        facebook: '',
+        x: '',
+        youtube: '',
+        website: '',
+      },
     },
     ads: [],
   })
@@ -183,6 +212,7 @@ test('createSavedAd creates a finalised ad and rejects empty records', () => {
     idea: VALID_AD.idea,
     content: VALID_AD.content,
     language: 'en',
+    creativeDirection: null,
   })
 
   assert.throws(() => createSavedAd({ content: VALID_AD.content }))
@@ -467,6 +497,7 @@ test('saveStore accepts valid data regardless of object key order', () => {
   const reordered = {
     projects: store.projects.map((project) => ({
       ads: project.ads.map((ad) => ({
+        creativeDirection: ad.creativeDirection,
         language: ad.language,
         content: ad.content,
         idea: ad.idea,
@@ -476,6 +507,9 @@ test('saveStore accepts valid data regardless of object key order', () => {
         id: ad.id,
       })),
       profile: {
+        socialLinks: project.profile.socialLinks,
+        productInsights: project.profile.productInsights,
+        productLink: project.profile.productLink,
         language: project.profile.language,
         tone: project.profile.tone,
         prices: project.profile.prices,
@@ -491,4 +525,52 @@ test('saveStore accepts valid data regardless of object key order', () => {
 
   assert.deepEqual(saveStore(reordered, storage), { ok: true })
   assert.deepEqual(loadStore(storage).store, store)
+})
+test('supportsVoiceover is true for the eleven Bulbul languages and false for Maithili', () => {
+  assert.equal(supportsVoiceover('en'), true)
+  assert.equal(supportsVoiceover('hi'), true)
+  assert.equal(supportsVoiceover('mai'), false)
+  const maithili = getLanguageLabel('mai')
+  assert.ok(maithili && maithili !== 'mai')
+})
+
+test('normalizeCreativeDirection cleans scenes and falls back safely', () => {
+  const direction = normalizeCreativeDirection({
+    headline: '  Light up the year  ',
+    subheadline: '  Handmade soy candles  ',
+    cta: '  Gift a glow  ',
+    palette: 'rose',
+    posterLayout: 'split',
+    videoScenes: [
+      { kicker: ' 01 ', text: ' First scene ' },
+      { kicker: ' 02 ', text: ' Second scene ' },
+      { kicker: ' 03 ', text: ' Third scene ' },
+    ],
+  })
+  assert.deepEqual(direction, {
+    headline: 'Light up the year',
+    subheadline: 'Handmade soy candles',
+    cta: 'Gift a glow',
+    palette: 'rose',
+    posterLayout: 'split',
+    videoScenes: [
+      { kicker: '01', text: 'First scene' },
+      { kicker: '02', text: 'Second scene' },
+      { kicker: '03', text: 'Third scene' },
+    ],
+  })
+  assert.equal(normalizeCreativeDirection({ headline: 'Only headline' }), null)
+  assert.equal(normalizeCreativeDirection(null), null)
+
+  const saved = createSavedAd(
+    {
+      occasion: 'New Year',
+      idea: { title: 'Glow', reason: 'Fits gifting.' },
+      content: VALID_AD.content,
+      language: 'en',
+      creativeDirection: direction,
+    },
+    { id: 'ad_creative', now: '2026-01-01T00:00:00.000Z' },
+  )
+  assert.deepEqual(saved.creativeDirection, direction)
 })

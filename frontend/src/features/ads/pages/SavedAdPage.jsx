@@ -6,8 +6,13 @@ import { ApiError } from '../../../lib/api.js'
 import VoiceInput from '../../voice/VoiceInput.jsx'
 import VoiceoverPanel from '../../voice/VoiceoverPanel.jsx'
 import { updateSavedAdContent } from '../../projects/operations.js'
-import { AD_LIMITS, getLanguageLabel } from '../../projects/model.js'
+import {
+  AD_LIMITS,
+  getLanguageLabel,
+  supportsVoiceover,
+} from '../../projects/model.js'
 import AdMediaStudio from '../AdMediaStudio.jsx'
+import CreativeKit from '../CreativeKit.jsx'
 import { requestAdRevision } from '../api.js'
 import {
   MEDIA_KINDS,
@@ -289,7 +294,11 @@ function SavedAdPage({ project, ad, store, onSaveStore }) {
           project.id,
           ad.id,
           revisedContent,
-          { language: ad.language },
+          {
+            language: ad.language,
+            creativeDirection:
+              revisedContent.creativeDirection ?? ad.creativeDirection,
+          },
         )
         const saved = onSaveStore(result.store)
         if (!saved.ok) {
@@ -480,37 +489,16 @@ function SavedAdPage({ project, ad, store, onSaveStore }) {
           ) : null}
         </div>
 
-        <div className="mt-4 grid gap-4">
-          {PIECES.map(({ title, key, rows }) => (
-            <section
-              key={key}
-              className="ui-card ui-piece-card rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6"
-            >
-              <div className="flex items-baseline justify-between gap-3">
-                <label
-                  htmlFor={`ad-edit-${key}`}
-                  className="ui-kicker"
-                >
-                  {title}
-                </label>
-                <span className="text-xs text-ink-soft/60">
-                  {draft[key].length}/{AD_LIMITS.contentPiece}
-                </span>
-              </div>
-              <textarea
-                id={`ad-edit-${key}`}
-                name={key}
-                value={draft[key]}
-                onChange={(event) =>
-                  handleDraftChange(key, event.target.value)
-                }
-                maxLength={AD_LIMITS.contentPiece}
-                rows={rows}
-                disabled={isRevising}
-                className={`mt-3 resize-y ${INPUT_CLASS}`}
-              />
-            </section>
-          ))}
+        <div className="mt-4">
+          <CreativeKit
+            draft={draft}
+            editable
+            onChange={handleDraftChange}
+            disabled={isRevising}
+            businessName={profile.businessName}
+            languageLabel={getLanguageLabel(ad.language)}
+            voiceoverSupported={supportsVoiceover(ad.language)}
+          />
         </div>
 
         {editNotice ? (

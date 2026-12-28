@@ -150,6 +150,7 @@ export function duplicateSavedAd(
       idea: source.idea,
       content: source.content,
       language: source.language,
+      creativeDirection: source.creativeDirection,
     },
     { id, now },
   )
@@ -171,7 +172,7 @@ export function updateSavedAdContent(
   projectId,
   adId,
   contentInput,
-  { now = new Date().toISOString(), language } = {},
+  { now = new Date().toISOString(), language, creativeDirection } = {},
 ) {
   const project = findProject(store, projectId)
   if (!project) throw projectNotFoundError()
@@ -185,6 +186,10 @@ export function updateSavedAdContent(
       idea: existing.idea,
       content: contentInput,
       language: language ?? existing.language,
+      creativeDirection:
+        creativeDirection !== undefined
+          ? creativeDirection
+          : existing.creativeDirection,
     },
     { id: existing.id, now },
   )

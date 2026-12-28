@@ -4,7 +4,7 @@ import Spinner from '../../components/Spinner.jsx'
 import { ApiError } from '../../lib/api.js'
 import { shareOrDownload } from '../../lib/share.js'
 import { requestVoiceover } from '../ads/api.js'
-import { getLanguageLabel } from '../projects/model.js'
+import { getLanguageLabel, supportsVoiceover } from '../projects/model.js'
 
 const PRIMARY_BUTTON =
   'ui-primary inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 py-3 text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-60'
@@ -164,12 +164,23 @@ function VoiceoverPanel({
       id="voiceover"
       className="ui-card ui-card-accent mt-4 scroll-mt-24 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6"
     >
-      <h2 className="ui-kicker">Voiceover</h2>
+      <div className="flex items-start justify-between gap-3">
+        <h2 className="ui-kicker">Voiceover studio</h2>
+        <span className="ui-voice-studio-badge">Sarvam Bulbul</span>
+      </div>
       <p className="mt-2 text-base leading-relaxed text-ink-soft">
-        Create the spoken version in {getLanguageLabel(language)}.
+        {supportsVoiceover(language)
+          ? `Create the spoken version in ${getLanguageLabel(language)}. This audio is used as the soundtrack of your motion video.`
+          : `${getLanguageLabel(language)} is supported for ad text and recorded voice input. Generated voiceover audio is not available yet.`}
       </p>
 
-      {voiceover.status === 'ready' && voiceover.url ? (
+      {!supportsVoiceover(language) ? (
+        <div className="mt-4">
+          <Notice tone="info">
+            Voiceover audio is not available for Maithili yet. Sarvam Bulbul currently supports 11 languages, while Maithili ad text and recorded voice input are still available. You can still create a silent motion video.
+          </Notice>
+        </div>
+      ) : voiceover.status === 'ready' && voiceover.url ? (
         <div className="mt-4 space-y-3">
           <div className="ui-audio">
             <audio

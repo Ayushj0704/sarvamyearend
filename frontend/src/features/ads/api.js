@@ -6,12 +6,26 @@ export const MAX_IDEAS = 5
 const MAX_REVISION_STYLE_ADS = 2
 
 function toApiProfile(profile) {
+  const social = profile?.socialLinks ?? {}
+  const socialLinks = Object.fromEntries(
+    ['instagram', 'facebook', 'x', 'youtube', 'website'].map((key) => [
+      key,
+      typeof social?.[key] === 'string' ? social[key].trim() : '',
+    ]),
+  )
   return {
     business_name: typeof profile?.businessName === 'string' ? profile.businessName : '',
     products: typeof profile?.products === 'string' ? profile.products : '',
     prices: typeof profile?.prices === 'string' ? profile.prices : '',
     tone: profile?.tone,
     language: profile?.language,
+    product_link:
+      typeof profile?.productLink === 'string' ? profile.productLink.trim() : '',
+    product_insights:
+      typeof profile?.productInsights === 'string'
+        ? profile.productInsights.trim()
+        : '',
+    social_links: socialLinks,
   }
 }
 
@@ -160,7 +174,50 @@ export function parseAdContentResponse(data) {
     }
     content[appField] = value
   }
+  const rawDirection = data?.creative_direction
+  if (rawDirection && typeof rawDirection === 'object') {
+    const scenes = Array.isArray(rawDirection.video_scenes)
+      ? rawDirection.video_scenes
+          .map((scene) => ({
+            kicker: typeof scene?.kicker === 'string' ? scene.kicker.trim() : '',
+            text: typeof scene?.text === 'string' ? scene.text.trim() : '',
+          }))
+          .filter((scene) => scene.kicker && scene.text)
+          .slice(0, 4)
+      : []
+    const palettes = ['cobalt', 'mint', 'amber', 'rose', 'forest']
+    const layouts = ['poster', 'frame', 'split']
+    const headline =
+      typeof rawDirection.headline === 'string'
+        ? rawDirection.headline.trim()
+        : ''
+    if (headline && scenes.length >= 3) {
+      content.creativeDirection = {
+        headline,
+        subheadline:
+          typeof rawDirection.subheadline === 'string'
+            ? rawDirection.subheadline.trim()
+            : '',
+        cta: typeof rawDirection.cta === 'string' ? rawDirection.cta.trim() : '',
+        palette: palettes.includes(rawDirection.palette)
+          ? rawDirection.palette
+          : 'cobalt',
+        posterLayout: layouts.includes(rawDirection.poster_layout)
+          ? rawDirection.poster_layout
+          : 'poster',
+        videoScenes: scenes,
+      }
+    }
+  }
   return content
+}
+
+export async function requestLinkPreview({ url, signal } = {}) {
+  return apiRequest('/api/link-preview', {
+    method: 'POST',
+    body: { url: typeof url === 'string' ? url.trim() : '' },
+    signal,
+  })
 }
 
 export async function requestIdeas({
@@ -227,6 +284,7 @@ export async function requestVoiceover({ script, language, signal }) {
 export async function requestVideoAd({
   photo,
   overlayBlob,
+  overlayBlobs = [],
   audioBlob,
   signal,
 } = {}) {
@@ -235,8 +293,15 @@ export async function requestVideoAd({
   }
   const formData = new FormData()
   formData.append('photo', photo, photo.name || 'product-photo.jpg')
-  if (overlayBlob) {
-    formData.append('overlay', overlayBlob, 'overlay.png')
+  const overlays = Array.isArray(overlayBlobs)
+    ? overlayBlobs.filter(Boolean)
+    : []
+  if (overlays.length > 1) {
+    overlays.slice(0, 4).forEach((blob, index) => {
+      formData.append('overlays', blob, `overlay-${index + 1}.png`)
+    })
+  } else if (overlayBlob || overlays[0]) {
+    formData.append('overlay', overlayBlob || overlays[0], 'overlay.png')
   }
   if (audioBlob) {
     formData.append('audio', audioBlob, 'voiceover.wav')
