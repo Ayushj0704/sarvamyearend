@@ -51,8 +51,16 @@ VIDEO_FPS = 25
 FFMPEG_BIN = os.getenv("FFMPEG_BIN", "ffmpeg")
 FFPROBE_BIN = os.getenv("FFPROBE_BIN", "ffprobe")
 
-# Treg is the single provider for hosted AI image generation and optional
-# product-page context. Sarvam remains the only provider for ad copy and voice.
+# Image generation defaults to Cloudflare Workers AI when configured; Treg
+# remains available as an optional legacy backend route. Sarvam remains the
+# only provider for ad copy, direction, language and voice.
+IMAGE_PROVIDER = os.getenv("IMAGE_PROVIDER", "").strip().lower()
+CLOUDFLARE_IMAGE_MODEL = os.getenv(
+    "CLOUDFLARE_IMAGE_MODEL", "@cf/black-forest-labs/flux-1-schnell"
+)
+CLOUDFLARE_IMAGE_STEPS = int(os.getenv("CLOUDFLARE_IMAGE_STEPS", "6"))
+CLOUDFLARE_TIMEOUT_SECONDS = int(os.getenv("CLOUDFLARE_TIMEOUT_SECONDS", "90"))
+
 TREG_API_BASE = os.getenv("TREG_API_BASE", "https://treg.to").rstrip("/")
 TREG_IMAGE_MODEL = os.getenv(
     "TREG_IMAGE_MODEL", "reapi.image-gen.gemini-3-pro-image"
@@ -90,9 +98,37 @@ MAX_LOGO_DATA_URL_CHARS = 500_000
 MAX_BETA_VIDEO_FRAMES = 2
 
 
+def get_cloudflare_account_id() -> str | None:
+    """Return the backend-only Cloudflare account ID."""
+    return (os.getenv("CLOUDFLARE_ACCOUNT_ID") or "").strip() or None
+
+
+def get_cloudflare_api_token() -> str | None:
+    """Return the backend-only Cloudflare Workers AI API token."""
+    return (os.getenv("CLOUDFLARE_API_TOKEN") or "").strip() or None
+
+
+def is_cloudflare_configured() -> bool:
+    return bool(get_cloudflare_account_id() and get_cloudflare_api_token())
+
+
 def get_treg_token() -> str | None:
     """Return the backend-only Treg token without exposing it elsewhere."""
     return os.getenv("TREG_TOKEN") or None
+
+
+def active_image_provider() -> str:
+    """Return 'cloudflare', 'treg' or 'none' based on runtime env."""
+    forced = os.getenv("IMAGE_PROVIDER", "").strip().lower()
+    if forced == "cloudflare" and is_cloudflare_configured():
+        return "cloudflare"
+    if forced == "treg" and get_treg_token():
+        return "treg"
+    if is_cloudflare_configured():
+        return "cloudflare"
+    if get_treg_token():
+        return "treg"
+    return "none"
 
 
 def get_supabase_secret_key() -> str | None:

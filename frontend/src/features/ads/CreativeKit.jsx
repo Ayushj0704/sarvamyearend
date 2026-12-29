@@ -8,32 +8,32 @@ const PIECES = [
     tab: 'Instagram',
     title: 'Instagram caption',
     kicker: 'Social post preview',
-    rows: 6,
-    hint: 'Caption preview as followers see it. Edit freely, then save.',
+    rows: 9,
+    hint: 'Preview how followers will read your post. Edit freely, then save.',
   },
   {
     key: 'whatsappMessage',
     tab: 'WhatsApp',
     title: 'WhatsApp message',
     kicker: 'Chat message preview',
-    rows: 5,
-    hint: 'Short message ready to send to customers or groups.',
+    rows: 8,
+    hint: 'Short message ready to forward to customers or broadcast lists.',
   },
   {
     key: 'videoScript',
     tab: 'Video script',
     title: 'Video script',
     kicker: 'Scene by scene',
-    rows: 8,
-    hint: 'Beat-by-beat plan for your beta vertical video.',
+    rows: 10,
+    hint: 'Beat-by-beat plan for your vertical beta video.',
   },
   {
     key: 'voiceoverScript',
     tab: 'Voiceover',
     title: 'Voiceover script',
     kicker: 'Spoken read',
-    rows: 6,
-    hint: 'Plain spoken copy for Sarvam Bulbul audio.',
+    rows: 9,
+    hint: 'Natural spoken copy for Sarvam Bulbul audio.',
   },
 ]
 
@@ -53,29 +53,123 @@ function Waveform() {
   )
 }
 
-function InstagramPreview({ text, businessName }) {
+function EditorialPosterPlaceholder({ businessName, headline }) {
+  const displayHeadline = String(headline || '').trim()
   return (
-    <div className="ui-social-frame ui-social-instagram">
-      <div className="flex items-center gap-3 border-b border-ink/10 px-4 py-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cobalt to-mint text-sm font-bold text-white">
-          {initials(businessName)}
+    <div className="ui-social-poster-art" aria-hidden="true">
+      <svg
+        viewBox="0 0 360 220"
+        className="absolute inset-0 h-full w-full"
+        preserveAspectRatio="xMidYMid slice"
+      >
+        <defs>
+          <radialGradient id="ck-sun" cx="78%" cy="24%" r="48%">
+            <stop offset="0%" stopColor="#f0c259" stopOpacity="0.92" />
+            <stop offset="100%" stopColor="#f0c259" stopOpacity="0" />
+          </radialGradient>
+          <radialGradient id="ck-mint" cx="16%" cy="88%" r="54%">
+            <stop offset="0%" stopColor="#9ecfc0" stopOpacity="0.58" />
+            <stop offset="100%" stopColor="#9ecfc0" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <rect width="360" height="220" fill="#18261f" />
+        <rect width="360" height="220" fill="url(#ck-sun)" />
+        <rect width="360" height="220" fill="url(#ck-mint)" />
+        <circle cx="288" cy="48" r="34" fill="#f0c259" opacity="0.92" />
+        <circle cx="288" cy="48" r="52" fill="none" stroke="#fffaf0" strokeOpacity="0.18" strokeWidth="1.5" />
+        <path
+          d="M28 192 C 74 148, 128 176, 174 134 S 276 116, 336 154 L 360 220 L 0 220 Z"
+          fill="#24382f"
+          opacity="0.72"
+        />
+        <rect
+          x="18"
+          y="18"
+          width="324"
+          height="184"
+          rx="18"
+          fill="none"
+          stroke="#fffaf0"
+          strokeOpacity="0.18"
+          strokeDasharray="4 6"
+        />
+        <path
+          d="M52 46c.9 6 3.9 9 9.9 9.9-6 .9-9 3.9-9.9 9.9-.9-6-3.9-9-9.9-9.9 6-.9 9-3.9 9.9-9.9Z"
+          fill="#f8e4af"
+        />
+        <circle cx="78" cy="70" r="2.6" fill="#e8795c" />
+      </svg>
+      <div className="relative z-10 flex h-full flex-col justify-between p-4 text-left">
+        <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#fffaf0]/25 bg-[#18261f]/55 px-2.5 py-1 font-mono text-[11px] tracking-[0.12em] text-[#f8e4af] uppercase backdrop-blur-sm">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#e8795c]" />
+          Visual slot
         </span>
-        <div className="min-w-0">
-          <p className="truncate text-sm font-semibold text-ink">
-            {businessName || 'Your business'}
+        <div className="max-w-[88%]">
+          <p className="font-editorial text-2xl leading-[1.02] tracking-[-0.02em] text-[#fffaf0] drop-shadow-sm">
+            {displayHeadline
+              ? displayHeadline.slice(0, 62)
+              : businessName || 'Your story goes here'}
           </p>
-          <p className="text-sm text-ink-soft">Sponsored post</p>
+          <p className="mt-1.5 text-xs font-medium text-[#d8ece3]/90">
+            Generate your AI poster below to preview it live here
+          </p>
         </div>
       </div>
-      <div className="ui-social-photo-strip" aria-hidden="true">
-        <span>Your AI poster or beta video lives here</span>
+    </div>
+  )
+}
+
+function InstagramPreview({ text, businessName, posterUrl = '', headline = '' }) {
+  return (
+    <div className="ui-social-frame ui-social-instagram">
+      <div className="flex items-center justify-between gap-3 border-b border-ink/8 px-4 py-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#1f5145] via-[#2e6d5d] to-[#9ecfc0] text-xs font-bold tracking-wide text-white shadow-sm ring-2 ring-[#f0c259]/55">
+            {initials(businessName)}
+          </span>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-bold text-ink">
+              {businessName || 'Your business'}
+            </p>
+            <p className="text-xs font-medium text-ink-soft">Sponsored preview</p>
+          </div>
+        </div>
+        <span className="text-ink-soft/60" aria-hidden="true">•••</span>
       </div>
-      <div className="px-4 py-3">
-        <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-ink">
+      {posterUrl ? (
+        <div className="relative overflow-hidden border-b border-ink/8 bg-[#f3eadb]">
+          <img
+            src={posterUrl}
+            alt={`Poster preview for ${businessName || 'your business'}`}
+            className="block aspect-square max-h-[240px] w-full object-cover"
+          />
+        </div>
+      ) : (
+        <EditorialPosterPlaceholder
+          businessName={businessName}
+          headline={headline}
+        />
+      )}
+      <div className="px-4 py-3.5">
+        <div className="mb-2.5 flex items-center justify-between text-ink/75" aria-hidden="true">
+          <div className="flex items-center gap-3.5">
+            <svg viewBox="0 0 24 24" fill="none" className="h-[18px] w-[18px]">
+              <path d="M12 20s-7.5-4.6-9.5-9A5.4 5.4 0 0 1 12 6.8 5.4 5.4 0 0 1 21.5 11c-2 4.4-9.5 9-9.5 9Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+            </svg>
+            <svg viewBox="0 0 24 24" fill="none" className="h-[18px] w-[18px]">
+              <path d="M20 11.5a7.5 7.5 0 0 1-11.2 6.5L4 19.5l1.2-4.2A7.5 7.5 0 1 1 20 11.5Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+            </svg>
+            <svg viewBox="0 0 24 24" fill="none" className="h-[18px] w-[18px]">
+              <path d="M21 4 3 11l7 2.5L13 21l8-17Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+            </svg>
+          </div>
+          <svg viewBox="0 0 24 24" fill="none" className="h-[18px] w-[18px]">
+            <path d="M6 4h12v16l-6-4-6 4V4Z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+          </svg>
+        </div>
+        <p className="whitespace-pre-wrap break-words text-[14.5px] leading-[1.6] text-ink">
+          <span className="mr-1.5 font-bold">{businessName || 'Your business'}</span>
           {text}
-        </p>
-        <p className="mt-3 text-sm font-medium tracking-wide text-ink-soft">
-          Like · Comment · Share
         </p>
       </div>
     </div>
@@ -185,9 +279,18 @@ function PiecePreview({
   businessName,
   languageLabel,
   voiceoverSupported,
+  posterUrl,
+  headline,
 }) {
   if (piece.key === 'instagramCaption') {
-    return <InstagramPreview text={text} businessName={businessName} />
+    return (
+      <InstagramPreview
+        text={text}
+        businessName={businessName}
+        posterUrl={posterUrl}
+        headline={headline}
+      />
+    )
   }
   if (piece.key === 'whatsappMessage') {
     return <WhatsAppPreview text={text} businessName={businessName} />
@@ -218,6 +321,8 @@ function CreativeKit({
   businessName = '',
   languageLabel = '',
   voiceoverSupported = true,
+  posterUrl = '',
+  headline = '',
 }) {
   const baseId = useId()
   const [active, setActive] = useState(PIECES[0].key)
@@ -347,12 +452,14 @@ function CreativeKit({
                 businessName={businessName}
                 languageLabel={languageLabel}
                 voiceoverSupported={voiceoverSupported}
+                posterUrl={posterUrl}
+                headline={headline}
               />
               {editable ? (
                 <div className="ui-kit-editor">
                   <label
                     htmlFor={`ad-edit-${piece.key}`}
-                    className="text-sm font-semibold text-ink"
+                    className="text-sm font-bold text-ink"
                   >
                     Edit {piece.title.toLowerCase()}
                   </label>
@@ -369,7 +476,7 @@ function CreativeKit({
                     maxLength={AD_LIMITS.contentPiece}
                     rows={piece.rows}
                     disabled={disabled}
-                    className="ui-input mt-3 w-full resize-y rounded-xl border border-ink/15 bg-white px-3.5 py-3 text-base text-ink shadow-sm focus:border-cobalt focus:outline-none focus:ring-2 focus:ring-cobalt/15"
+                    className="ui-input mt-3 min-h-[240px] w-full resize-y rounded-2xl border border-ink/15 bg-white px-4 py-3.5 text-[15px] leading-[1.65] text-ink shadow-sm focus:border-cobalt focus:outline-none focus:ring-2 focus:ring-cobalt/15"
                   />
                 </div>
               ) : null}

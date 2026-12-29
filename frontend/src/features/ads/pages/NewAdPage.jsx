@@ -747,7 +747,7 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
               </ol>
               <p className="mt-3 text-sm leading-relaxed text-ink-soft">
                 Sarvam wrote this direction from your saved facts. After you
-                save this ad, generate an AI poster with Treg and turn it into a
+                save this ad, generate an AI poster and turn it into a
                 basic beta video with optional voiceover. Canva handoff and
                 media sharing live in the saved ad workspace.
               </p>
@@ -831,7 +831,7 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
             <p className="mt-2 text-base leading-relaxed text-ink-soft">
               Save this ad to {profile.businessName}&apos;s history and open the
               saved ad workspace. There you can edit any text, ask for voice or
-              text changes, create voiceover, generate an AI poster with Treg,
+              text changes, create voiceover, generate an AI poster,
               make a basic beta video and share the real PNG or MP4.
             </p>
 

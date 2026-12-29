@@ -1156,5 +1156,34 @@ class CanvaRestClientTests(unittest.TestCase):
         )
 
 
+class CanvaOAuthMismatchTests(unittest.TestCase):
+    def test_deployed_host_blocks_loopback_redirect_uri(self):
+        env = canva_env(
+            CANVA_REDIRECT_URI="http://127.0.0.1:8000/api/canva/oauth/callback"
+        )
+        headers = {"host": "autoad.vercel.app", "x-forwarded-proto": "https"}
+        with patch.dict(os.environ, env, clear=False):
+            client = TestClient(app)
+            status = client.get("/api/canva/status", headers=headers)
+            self.assertEqual(status.status_code, 200)
+            self.assertFalse(status.json()["configured"])
+            self.assertIn("CANVA_REDIRECT_URI", status.json()["missing"])
+            self.assertIn("live URL", status.json()["message"])
+
+            start_post = client.post(
+                "/api/canva/oauth/start",
+                json={"return_to": "/projects"},
+                headers=headers,
+            )
+            self.assertEqual(start_post.status_code, 503)
+            self.assertNotIn("127.0.0.1", start_post.text)
+
+            start_get = client.get(
+                "/api/canva/oauth/start?return_to=/projects",
+                headers=headers,
+            )
+            self.assertEqual(start_get.status_code, 503)
+
+
 if __name__ == "__main__":
     unittest.main()

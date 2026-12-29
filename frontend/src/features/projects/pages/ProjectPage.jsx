@@ -303,9 +303,8 @@ function ProjectPage({ project, store, onSaveStore }) {
                 </div>
               </div>
               <p className="mt-4 text-sm leading-relaxed text-ink-soft/80">
-                Links and public social context are optional. Product context
-                can be read with Treg for AI poster prompts; ad copy and
-                voiceover stay on Sarvam.
+                Links and public social context are optional and enrich your
+                Sarvam copy, direction and poster prompts.
               </p>
             </ProfileCard>
           ) : null}

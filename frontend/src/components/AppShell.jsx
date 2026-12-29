@@ -19,14 +19,14 @@ function ArrowUpRightIcon({ className = 'h-4 w-4' }) {
 function LandingHeader() {
   return (
     <header className="sticky top-0 z-50 border-b border-ink/10 bg-paper/90 text-ink backdrop-blur-xl">
-      <div className="mx-auto flex h-16 w-full max-w-[1360px] items-center justify-between gap-3 px-5 sm:h-[74px] sm:px-8 lg:px-12">
+      <div className="mx-auto flex h-[76px] w-full max-w-[1360px] items-center justify-between gap-3 px-5 sm:h-[84px] sm:px-8 lg:px-12">
         <AppLink
           to="/"
-          className="flex shrink-0 items-center gap-2.5 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
+          className="flex shrink-0 items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
           aria-label="AutoAd home"
         >
-          <BrandMark className="h-10 w-10 sm:h-11 sm:w-11" />
-          <BrandWordmark className="text-[1.45rem] text-ink sm:text-[1.65rem]" />
+          <BrandMark className="h-14 w-14 sm:h-16 sm:w-16" />
+          <BrandWordmark className="text-[1.65rem] text-ink sm:text-[1.95rem]" />
         </AppLink>
 
         <nav
@@ -89,14 +89,14 @@ function AppHeader() {
 
   return (
     <header className="sticky top-0 z-40 border-b border-ink/10 bg-paper/88 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 w-full max-w-6xl items-center justify-between gap-4 px-5 sm:px-8">
+      <div className="mx-auto flex h-[74px] w-full max-w-6xl items-center justify-between gap-4 px-5 sm:h-[82px] sm:px-8">
         <AppLink
           to="/"
-          className="flex items-center gap-2.5 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
+          className="flex items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
           aria-label="AutoAd home"
         >
-          <BrandMark className="h-9 w-9" />
-          <BrandWordmark className="text-[1.25rem] text-ink sm:text-[1.35rem]" />
+          <BrandMark className="h-12 w-12 sm:h-14 sm:w-14" />
+          <BrandWordmark className="text-[1.45rem] text-ink sm:text-[1.65rem]" />
         </AppLink>
 
         <nav aria-label="Main" className="flex items-center gap-1.5 sm:gap-2.5">
@@ -126,8 +126,8 @@ function AppFooter() {
   return (
     <footer className="app-footer mt-4 px-5 py-8 sm:px-8">
       <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <BrandMark className="h-8 w-8" />
+        <div className="flex items-center gap-3.5">
+          <BrandMark className="h-12 w-12" />
           <div>
             <p className="app-footer-mark text-sm font-bold">AutoAd studio</p>
             <p className="text-sm text-ink-soft">
@@ -153,9 +153,9 @@ function LandingFooter() {
       <div className="mx-auto w-full max-w-[1360px]">
         <div className="grid gap-10 border-b border-paper/12 pb-12 sm:grid-cols-[1.2fr_0.8fr] lg:gap-16">
           <div className="max-w-md">
-            <div className="flex items-center gap-3">
-              <BrandMark className="h-11 w-11" />
-              <BrandWordmark className="text-3xl text-paper" />
+            <div className="flex items-center gap-3.5">
+              <BrandMark className="h-16 w-16 sm:h-[72px] sm:w-[72px]" />
+              <BrandWordmark className="text-4xl text-paper" />
             </div>
             <p className="mt-5 text-base leading-relaxed text-paper/72">
               One calm studio for grounded ad copy, AI posters, voiceover and a

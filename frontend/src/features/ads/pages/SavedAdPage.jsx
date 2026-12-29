@@ -74,6 +74,7 @@ function SavedAdPage({ project, ad, store, onSaveStore }) {
   const [voiceoverBlob, setVoiceoverBlob] = useState(null)
   const [voiceoverHydrated, setVoiceoverHydrated] = useState(false)
   const [initialVoiceoverBlob, setInitialVoiceoverBlob] = useState(null)
+  const [posterPreviewUrl, setPosterPreviewUrl] = useState('')
   const mountedRef = useRef(true)
   const controllerRef = useRef(null)
   const initialVoiceoverKeyRef = useRef(
@@ -426,6 +427,8 @@ function SavedAdPage({ project, ad, store, onSaveStore }) {
               businessName={profile.businessName}
               languageLabel={getLanguageLabel(ad.language)}
               voiceoverSupported={supportsVoiceover(ad.language)}
+              posterUrl={posterPreviewUrl}
+              headline={ad?.creativeDirection?.headline || ad?.idea?.title || ''}
             />
           </div>
 
@@ -602,6 +605,7 @@ function SavedAdPage({ project, ad, store, onSaveStore }) {
         profile={profile}
         voiceoverBlob={voiceoverBlob}
         disabled={isRevising}
+        onPosterUrlChange={setPosterPreviewUrl}
       />
 
       <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-ink/10 pt-5">

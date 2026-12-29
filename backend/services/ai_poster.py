@@ -1,17 +1,25 @@
-"""Prompt building and orchestration for Treg-generated final posters."""
+"""Prompt building and orchestration for AI poster generation."""
 
 from __future__ import annotations
 
 import base64
 import logging
+import os
 import re
 import uuid
 from dataclasses import dataclass
 
 from fastapi import HTTPException
 
-from ..config import LANGUAGE_NAMES, MAX_AI_POSTER_BYTES, MAX_LOGO_BYTES
+from ..config import (
+    CLOUDFLARE_IMAGE_MODEL,
+    LANGUAGE_NAMES,
+    MAX_AI_POSTER_BYTES,
+    MAX_LOGO_BYTES,
+    active_image_provider,
+)
 from ..schemas import AiPosterRequest, AiPosterResponse
+from .cloudflare_ai import CloudflareAIClient, CloudflareAIError
 from .supabase_storage import (
     StorageError,
     delete_media,
@@ -248,13 +256,133 @@ def resolve_route(requested: str, allow_retry: bool = True) -> str:
     return route
 
 
+def build_compact_poster_prompt(payload: AiPosterRequest) -> str:
+    """Build a crisp <=2048-char prompt tailored for FLUX Workers AI models."""
+    language = LANGUAGE_NAMES.get(payload.language, "English")
+    palette = PALETTE_BRIEFS.get(payload.palette, PALETTE_BRIEFS["cobalt"])
+    layout = LAYOUT_BRIEFS.get(payload.poster_layout, LAYOUT_BRIEFS["poster"])
+    business = _clean(payload.business_name, 80)
+    headline = _clean(payload.headline, 120)
+    subheadline = _clean(payload.subheadline, 140)
+    cta = _clean(payload.cta, 80)
+    occasion = _clean(payload.occasion, 100)
+    products = _clean(payload.products, 280)
+    prices = _clean(payload.prices, 120)
+
+    lines = [
+        "One finished 1:1 square social advertising poster, flat edge-to-edge editorial graphic.",
+        f"Layout: {layout}.",
+        f"Palette: {palette}. Subtle paper grain, crisp shapes, rich studio product visual.",
+        f"Visible text language: {language}. Render exact spelling legibly:",
+        f'- Headline: "{headline}"',
+    ]
+    if subheadline:
+        lines.append(f'- Subheadline: "{subheadline}"')
+    if cta:
+        lines.append(f'- CTA: "{cta}"')
+    lines.append(f'- Brand: "{business}"')
+    if products:
+        lines.append(f"Products: {products}")
+    if prices:
+        lines.append(f"Real price: {prices}")
+    if occasion:
+        lines.append(f"Occasion: {occasion}")
+    lines.append(
+        "No extra slogans, watermarks, UI chrome, gibberish, mockups or invented offers."
+    )
+    return "\n".join(lines)[:2048]
+
+
+def _store_and_respond(
+    *,
+    image_bytes: bytes,
+    mime_type: str,
+    prompt: str,
+    route: str,
+    call_id: str,
+    cost_micro: int,
+    notes: list[str],
+) -> AiPosterResponse:
+    if len(image_bytes) > MAX_AI_POSTER_BYTES:
+        raise HTTPException(
+            status_code=502, detail="The generated poster is too large."
+        )
+    mime = mime_type or "image/png"
+    extension = {
+        "image/png": "png",
+        "image/jpeg": "jpg",
+        "image/webp": "webp",
+    }.get(mime, "png")
+    media_path = ""
+    storage = "inline"
+    if storage_configured():
+        path = f"ai-posters/{uuid.uuid4().hex}.{extension}"
+        try:
+            stored = upload_media(image_bytes, path=path, mime_type=mime)
+            media_path = stored.path
+            storage = "supabase"
+        except StorageError:
+            notes.append(
+                "Private media storage was unavailable, so this poster is kept inline for now."
+            )
+    encoded = base64.b64encode(image_bytes).decode("ascii")
+    message = "AI poster generated."
+    if notes:
+        message = f"{message} {' '.join(notes)}"
+    return AiPosterResponse(
+        ok=True,
+        status="completed",
+        image_base64=encoded,
+        mime_type=mime,
+        prompt=prompt,
+        route=route,
+        call_id=call_id,
+        cost_micro=cost_micro,
+        media_path=media_path,
+        storage=storage,
+        message=message,
+    )
+
+
 def generate_ai_poster(
     payload: AiPosterRequest,
     *,
     client: TregClient | None = None,
+    cloudflare_client: CloudflareAIClient | None = None,
 ) -> AiPosterResponse:
-    route = resolve_route(payload.route)
     notes: list[str] = []
+    # Respect an explicitly injected client (used by tests) or choose active provider.
+    use_cloudflare = cloudflare_client is not None or (
+        client is None and active_image_provider() == "cloudflare"
+    )
+    if use_cloudflare:
+        cf = cloudflare_client or CloudflareAIClient()
+        model = (
+            os.getenv("CLOUDFLARE_IMAGE_MODEL") or CLOUDFLARE_IMAGE_MODEL
+        ).strip()
+        if payload.logo_data_url:
+            notes.append(
+                "Tip: add your logo directly in Canva for sharpest placement."
+            )
+        compact_prompt = build_compact_poster_prompt(payload)
+        try:
+            result = cf.generate_image(compact_prompt, model=model)
+        except CloudflareAIError as exc:
+            logger.info("Cloudflare poster generation failed: %s", exc.code)
+            raise HTTPException(
+                status_code=exc.status_code, detail=exc.message
+            ) from exc
+        return _store_and_respond(
+            image_bytes=result.image_bytes,
+            mime_type=result.mime_type,
+            prompt=compact_prompt,
+            route=result.route,
+            call_id=result.call_id,
+            cost_micro=result.cost_micro,
+            notes=notes,
+        )
+
+    route = resolve_route(payload.route)
     logo_path = ""
     treg = client or TregClient()
     key = safe_idempotency_key(
@@ -284,42 +412,12 @@ def generate_ai_poster(
         if logo_path:
             delete_media(logo_path)
 
-    if len(result.image_bytes) > MAX_AI_POSTER_BYTES:
-        raise HTTPException(status_code=502, detail="The generated poster is too large.")
-    mime = result.mime_type or "image/png"
-    extension = {
-        "image/png": "png",
-        "image/jpeg": "jpg",
-        "image/webp": "webp",
-    }.get(mime, "png")
-    media_path = ""
-    storage = "inline"
-    if storage_configured():
-        path = f"ai-posters/{uuid.uuid4().hex}.{extension}"
-        try:
-            stored = upload_media(result.image_bytes, path=path, mime_type=mime)
-            media_path = stored.path
-            storage = "supabase"
-        except StorageError:
-            notes.append(
-                "Private media storage was unavailable, so this poster is kept inline for now."
-            )
-    else:
-        notes.append("Private media storage is not configured; the poster is kept inline.")
-    encoded = base64.b64encode(result.image_bytes).decode("ascii")
-    message = "AI poster generated with Treg."
-    if notes:
-        message = f"{message} {' '.join(notes)}"
-    return AiPosterResponse(
-        ok=True,
-        status="completed",
-        image_base64=encoded,
-        mime_type=mime,
+    return _store_and_respond(
+        image_bytes=result.image_bytes,
+        mime_type=result.mime_type,
         prompt=prompt,
         route=result.route,
         call_id=result.call_id,
         cost_micro=result.cost_micro,
-        media_path=media_path,
-        storage=storage,
-        message=message,
+        notes=notes,
     )

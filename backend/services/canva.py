@@ -171,6 +171,20 @@ def build_authorize_url(config: CanvaConfig, *, state: str, challenge: str) -> s
     return f"{config.authorize_url}?{urlencode(params, quote_via=quote)}"
 
 
+def is_loopback_host(hostname: str | None) -> bool:
+    host = (hostname or "").strip().lower().strip("[]")
+    if host.startswith("127.") or host in ("localhost", "::1", "0.0.0.0"):
+        return True
+    return False
+
+
+def is_loopback_url(url: str | None) -> bool:
+    if not url:
+        return False
+    parsed = urlparse(url)
+    return is_loopback_host(parsed.hostname)
+
+
 def build_oauth_start_url(config: CanvaConfig, return_to: str = "") -> str:
     """Return a start URL on the same origin as the configured callback.
 

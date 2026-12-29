@@ -390,7 +390,7 @@ function ProjectForm({
         setLinkStatus({
           tone: 'error',
           message:
-            'Treg could not find readable product context. Type details manually below.',
+            'Could not find readable product context on that page. Type details manually below.',
         })
         return
       }
@@ -405,7 +405,7 @@ function ProjectForm({
         tone: 'success',
         message:
           context?.message ||
-          'Product context read with Treg. Review before generating.',
+          'Product context extracted. Review before generating.',
       })
     } catch (error) {
       setLinkStatus({
@@ -413,7 +413,7 @@ function ProjectForm({
         message:
           error instanceof ApiError
             ? error.message
-            : 'Could not read that link with Treg. You can type product details manually.',
+            : 'Could not read that link right now. You can type product details manually.',
       })
     } finally {
       setIsReadingTreg(false)
@@ -643,16 +643,16 @@ function ProjectForm({
               onClick={handleReadLinkWithTreg}
               disabled={isReadingLink || isReadingTreg}
               className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-full border border-ink/15 bg-[#f8e4af] px-5 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-[#f4d991] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-wait disabled:opacity-60"
-              title="Reads public product page context with Treg for AI poster prompts."
+              title="Extracts public product page context for ad and poster prompts."
             >
               {isReadingTreg ? <Spinner className="h-4 w-4" /> : null}
-              {isReadingTreg ? 'Reading with Treg' : 'Read with Treg'}
+              {isReadingTreg ? 'Extracting...' : 'Extract page context'}
             </button>
           </div>
           <p id={helpId('productLink')} className="mt-1 text-sm text-ink-soft">
             Only public pages on standard web ports. Private and local
-            addresses are blocked. Treg reads product page context for poster
-            generation only; copy and voice still run through Sarvam.
+            addresses are blocked. Ad copy, direction and voice all run on
+            Sarvam.
           </p>
           <FieldError id={errorId('productLink')}>{errors.productLink}</FieldError>
         </div>

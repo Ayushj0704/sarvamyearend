@@ -97,8 +97,15 @@ export function buildLocalPosterPrompt({ ad, profile } = {}) {
 }
 
 export function normalizeAiStatus(data) {
+  const imageConfigured =
+    typeof data?.image_configured === 'boolean'
+      ? data.image_configured
+      : Boolean(data?.treg_configured)
   return {
     tregConfigured: Boolean(data?.treg_configured),
+    imageConfigured,
+    imageProvider:
+      typeof data?.image_provider === 'string' ? data.image_provider : 'none',
     supabaseConfigured: Boolean(data?.supabase_configured),
     databaseConfigured: Boolean(data?.database_configured),
     imageModel: typeof data?.image_model === 'string' ? data.image_model : '',

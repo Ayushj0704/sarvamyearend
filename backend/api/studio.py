@@ -1,17 +1,21 @@
-"""AI studio routes: Treg posters, beta videos and Treg page context."""
+"""AI studio routes: AI posters, beta videos and optional product-page context."""
 
 from __future__ import annotations
 
 import logging
+import os
 
 from fastapi import APIRouter, File, HTTPException, Request, Response, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from ..config import (
+    CLOUDFLARE_IMAGE_MODEL,
     MAX_PHOTO_BYTES,
     MAX_VIDEO_AUDIO_BYTES,
     SUPABASE_MEDIA_BUCKET,
+    active_image_provider,
     get_treg_token,
+    is_cloudflare_configured,
 )
 from ..schemas import (
     AiPosterRequest,
@@ -41,22 +45,51 @@ router = APIRouter(prefix="/api", tags=["studio"])
 def ai_status() -> AiStatusResponse:
     primary, retry, retry_alt = configured_image_routes()
     primary_cap, retry_cap, retry_alt_cap = configured_route_max_costs()
+    provider = active_image_provider()
+    cf_ok = is_cloudflare_configured()
     treg_ok = bool(get_treg_token())
+    image_ok = provider in ("cloudflare", "treg")
     storage_ok = storage_configured()
     db_ok = db.database_configured()
-    message = "AI poster generation is ready with Treg." if treg_ok else (
-        "AI poster generation needs TREG_TOKEN on this server."
-    )
+    cf_model = (
+        os.getenv("CLOUDFLARE_IMAGE_MODEL") or CLOUDFLARE_IMAGE_MODEL
+    ).strip()
+    if provider == "cloudflare":
+        message = "AI poster generation is ready."
+        image_model = cf_model
+        retry_model = ""
+        retry_alt_model = ""
+        max_cost = ""
+        retry_cost = ""
+        retry_alt_cost = ""
+    elif provider == "treg":
+        message = "AI poster generation is ready."
+        image_model = primary
+        retry_model = retry
+        retry_alt_model = retry_alt
+        max_cost = primary_cap
+        retry_cost = retry_cap
+        retry_alt_cost = retry_alt_cap
+    else:
+        message = "AI poster generation is not configured on this server yet."
+        image_model = ""
+        retry_model = ""
+        retry_alt_model = ""
+        max_cost = ""
+        retry_cost = ""
+        retry_alt_cost = ""
     return AiStatusResponse(
-        treg_configured=treg_ok,
+        treg_configured=bool(treg_ok or cf_ok),
+        image_configured=image_ok,
+        image_provider=provider,
         supabase_configured=storage_ok,
         database_configured=db_ok,
-        image_model=primary,
-        image_retry_model=retry,
-        image_retry_alt_model=retry_alt,
-        image_max_cost_usd=primary_cap,
-        image_retry_max_cost_usd=retry_cap,
-        image_retry_alt_max_cost_usd=retry_alt_cap,
+        image_model=image_model,
+        image_retry_model=retry_model,
+        image_retry_alt_model=retry_alt_model,
+        image_max_cost_usd=max_cost,
+        image_retry_max_cost_usd=retry_cost,
+        image_retry_alt_max_cost_usd=retry_alt_cost,
         media_bucket=SUPABASE_MEDIA_BUCKET,
         message=message,
     )
@@ -110,7 +143,7 @@ def link_context(payload: LinkContextRequest) -> LinkContextResponse:
     if not (title or description or context_text):
         raise HTTPException(
             status_code=422,
-            detail="Treg could not find readable product details on that page. Type them manually.",
+            detail="Could not find readable product details on that page. Type them manually.",
         )
     return LinkContextResponse(
         url=safe_url,
@@ -120,7 +153,7 @@ def link_context(payload: LinkContextRequest) -> LinkContextResponse:
         call_id=str(result.get("call_id") or ""),
         cost_micro=int(result.get("cost_micro") or 0),
         source="treg",
-        message="Product context read with Treg. Review before generating.",
+        message="Product context extracted. Review before generating.",
     )
 
 

@@ -464,7 +464,7 @@ test('loadStore recovers from broken JSON and wrong-shaped data', () => {
   }
 })
 
-test('loadStore salvages usable data and reports the repaired damage', () => {
+test('loadStore salvages usable data, persists repairs and avoids repeating banner', () => {
   const saved = makeStore()
   saved.projects[0].ads.push({
     ...VALID_AD,
@@ -473,12 +473,57 @@ test('loadStore salvages usable data and reports the repaired damage', () => {
   })
   saved.projects.push({ id: 'prj_broken' })
 
-  const result = loadStore(createFakeStorage(JSON.stringify(saved)))
+  const storage = createFakeStorage(JSON.stringify(saved))
+  const result = loadStore(storage)
   assert.equal(result.status, 'recovered')
   assert.equal(result.message, STORAGE_MESSAGES.repaired)
   assert.equal(result.store.projects.length, 1)
   assert.equal(result.store.projects[0].ads.length, 2)
   assert.ok(result.store.projects[0].createdAt)
+
+  // Subsequent loads should stay completely clean without showing the banner again.
+  const second = loadStore(storage)
+  assert.equal(second.status, 'ok')
+  assert.equal(second.message, '')
+})
+
+test('loadStore silently migrates older schema profiles missing new optional fields', () => {
+  const older = {
+    version: DATA_VERSION,
+    projects: [
+      {
+        id: 'prj_old',
+        createdAt: '2026-01-01T10:00:00.000Z',
+        updatedAt: '2026-01-01T10:00:00.000Z',
+        profile: {
+          businessName: 'Meera Candles',
+          products: 'Handmade soy candles',
+          prices: '₹499',
+          tone: 'friendly',
+          language: 'en',
+        },
+        ads: [
+          {
+            id: 'ad_old',
+            createdAt: '2026-01-02T10:00:00.000Z',
+            updatedAt: '2026-01-02T10:00:00.000Z',
+            occasion: 'Diwali',
+            idea: VALID_AD.idea,
+            content: VALID_AD.content,
+            language: 'en',
+          },
+        ],
+      },
+    ],
+  }
+  const storage = createFakeStorage(JSON.stringify(older))
+  const loaded = loadStore(storage)
+  assert.equal(loaded.status, 'ok')
+  assert.equal(loaded.message, '')
+  assert.equal(loaded.store.projects.length, 1)
+  assert.equal(loaded.store.projects[0].ads.length, 1)
+  // Persisted migrated shape stays clean on next load.
+  assert.equal(loadStore(storage).status, 'ok')
 })
 
 test('storage unavailability never throws', () => {

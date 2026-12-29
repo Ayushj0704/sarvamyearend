@@ -25,6 +25,7 @@ import {
   requestCanvaVideoImport,
   startCanvaConnect,
 } from './canvaApi.js'
+import PosterEditor from './PosterEditor.jsx'
 import { imageAdFilename, videoAdFilename } from './media.js'
 import {
   MEDIA_KINDS,
@@ -230,20 +231,44 @@ function createIdempotencyKey() {
   return `poster-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
 }
 
-function modelShortName(route) {
-  if (!route) return 'Treg image model'
-  if (route.includes('gemini-3-pro-image')) return 'Gemini 3 Pro Image via Treg'
-  if (route.includes('nano-banana')) return 'Nano Banana 2 via Treg'
-  if (route.includes('flux-schnell')) return 'FLUX Schnell via Treg'
-  return route
+function isLoopbackUrl(value) {
+  try {
+    const parsed = new URL(value)
+    const host = (parsed.hostname || '').toLowerCase()
+    return (
+      host === 'localhost' ||
+      host === '::1' ||
+      host === '0.0.0.0' ||
+      host.startsWith('127.')
+    )
+  } catch {
+    return false
+  }
 }
 
-function formatCostCap(value) {
-  const text = typeof value === 'string' ? value.trim() : String(value ?? '').trim()
-  if (!text) return ''
-  const amount = Number(text.replace(/^\$/, ''))
-  if (!Number.isFinite(amount) || amount < 0) return ''
-  return `$${amount}`
+function currentHostIsLoopback() {
+  if (typeof window === 'undefined' || !window.location) return true
+  const host = (window.location.hostname || '').toLowerCase()
+  return (
+    host === 'localhost' ||
+    host === '::1' ||
+    host === '0.0.0.0' ||
+    host.startsWith('127.')
+  )
+}
+
+function buildPromptToolUrl(tool, prompt) {
+  const safePrompt = String(prompt || '').trim().slice(0, 4200)
+  const encoded = encodeURIComponent(safePrompt)
+  if (tool === 'chatgpt') return `https://chatgpt.com/?q=${encoded}`
+  if (tool === 'claude') return `https://claude.ai/new?q=${encoded}`
+  if (tool === 'perplexity') return `https://www.perplexity.ai/search?q=${encoded}`
+  return 'https://gemini.google.com/app'
+}
+
+function modelShortName(route) {
+  if (!route) return 'AI Poster Engine'
+  return 'AI Poster Engine'
 }
 
 function AdMediaStudio({
@@ -252,6 +277,7 @@ function AdMediaStudio({
   profile,
   voiceoverBlob,
   disabled = false,
+  onPosterUrlChange,
 }) {
   const [aiStatus, setAiStatus] = useState(null)
   const [statusLoading, setStatusLoading] = useState(true)
@@ -275,6 +301,9 @@ function AdMediaStudio({
   const [posterActionBusy, setPosterActionBusy] = useState('')
   const [posterNotice, setPosterNotice] = useState(null)
   const [posterFailure, setPosterFailure] = useState(null)
+  const [posterEditorOpen, setPosterEditorOpen] = useState(false)
+  const [hasPosterEdits, setHasPosterEdits] = useState(false)
+  const [rawPosterBlob, setRawPosterBlob] = useState(null)
   const [promptNotice, setPromptNotice] = useState(null)
   const [restoringMedia, setRestoringMedia] = useState(Boolean(projectId))
   const [storageNotice, setStorageNotice] = useState('')
@@ -353,16 +382,6 @@ function AdMediaStudio({
   const routeOptions = [aiStatus?.imageModel, aiStatus?.imageRetryModel, aiStatus?.imageRetryAltModel]
     .filter(Boolean)
     .filter((value, index, list) => list.indexOf(value) === index)
-  const routeCaps = new Map(
-    [
-      [aiStatus?.imageModel, aiStatus?.imageMaxCostUsd],
-      [aiStatus?.imageRetryModel, aiStatus?.imageRetryMaxCostUsd],
-      [aiStatus?.imageRetryAltModel, aiStatus?.imageRetryAltMaxCostUsd],
-    ].filter(([route, cap]) => route && cap),
-  )
-  const routeCapSummary = Array.from(routeCaps.entries())
-    .map(([route, cap]) => `${modelShortName(route)} cap ${formatCostCap(cap)}`)
-    .join('; ')
   const nextRetryRoute = (() => {
     if (!posterFailure) return ''
     const attempted = posterFailure.route || ''
@@ -370,8 +389,9 @@ function AdMediaStudio({
     if (index >= 0) return routeOptions[index + 1] || ''
     return routeOptions.find((route) => route !== attempted) || ''
   })()
-  const nextRetryCap = nextRetryRoute ? routeCaps.get(nextRetryRoute) || '' : ''
-  const aiUnavailable = Boolean(aiStatus && !aiStatus.tregConfigured)
+  const aiUnavailable = Boolean(
+    aiStatus && !aiStatus.imageConfigured && !aiStatus.tregConfigured,
+  )
   const voiceoverAvailable = Boolean(voiceoverBlob)
   const posterProgressLabel = posterBusy ? 'Designing poster...' : ''
 
@@ -437,6 +457,10 @@ function AdMediaStudio({
       handles: socialHandles,
     })
   }
+
+  useEffect(() => {
+    onPosterUrlChange?.(poster.url || '')
+  }, [poster.url, onPosterUrlChange])
 
   useEffect(() => {
     mountedRef.current = true
@@ -538,6 +562,7 @@ function AdMediaStudio({
           if (url) {
             releasePosterUrl()
             posterUrlRef.current = url
+            setRawPosterBlob((current) => current || posterEntry.blob)
             setPoster({ blob: posterEntry.blob, url, restored: true })
             setPosterMeta({
               prompt:
@@ -625,6 +650,14 @@ function AdMediaStudio({
         setCanvaNotice({
           tone: 'error',
           message: 'Canva did not return a sign-in link. Try again.',
+        })
+        return
+      }
+      if (!currentHostIsLoopback() && isLoopbackUrl(targetUrl)) {
+        setCanvaNotice({
+          tone: 'warning',
+          message:
+            'Canva direct sign-in is not configured for this live URL yet. Download for Canva still works.',
         })
         return
       }
@@ -733,7 +766,7 @@ function AdMediaStudio({
       if (!mountedRef.current || controller.signal.aborted) return
       if (!result?.ok || !result?.image_base64) {
         throw new ApiError(
-          result?.message || 'Treg did not return a poster image. Please try again.',
+          result?.message || 'Poster generation did not return an image. Please try again.',
           502,
         )
       }
@@ -745,6 +778,9 @@ function AdMediaStudio({
 
       releasePosterUrl()
       posterUrlRef.current = url
+      setRawPosterBlob(blob)
+      setHasPosterEdits(false)
+      setPosterEditorOpen(false)
       setPoster({ blob, url, restored: false })
       setPosterMeta({
         prompt: typeof result.prompt === 'string' ? result.prompt : '',
@@ -776,7 +812,7 @@ function AdMediaStudio({
       setPosterNotice({
         tone: 'info',
         message: [
-          result.message || 'AI poster generated with Treg.',
+          result.message || 'AI poster generated.',
           'Review spelling and offer details in your ad language before posting.',
           saved
             ? ''
@@ -799,18 +835,113 @@ function AdMediaStudio({
     }
   }
 
-  async function handleCopyPrompt() {
-    const prompt =
+  function currentPosterPrompt() {
+    return (
       posterMeta.prompt ||
       posterFailure?.prompt ||
       buildLocalPosterPrompt({ ad: { ...ad, projectId }, profile })
+    )
+  }
+
+  async function handleCopyPrompt() {
+    const prompt = currentPosterPrompt()
     const copied = await copyTextToClipboard(prompt)
     if (!mountedRef.current) return
     setPromptNotice({
       tone: copied ? 'info' : 'error',
       message: copied
-        ? 'Poster prompt copied. Paste it into ChatGPT or Gemini to create the image there.'
+        ? 'Poster prompt copied. Paste it into your preferred AI tool to create an image.'
         : 'Could not copy the prompt in this browser. Open the prompt in the panel and copy it manually.',
+    })
+  }
+
+  async function handleOpenPromptTool(tool, label) {
+    const prompt = currentPosterPrompt()
+    const url = buildPromptToolUrl(tool, prompt)
+    const copied = await copyTextToClipboard(prompt)
+    const opened = openExternalUrl(url)
+    if (!mountedRef.current) return
+    if (!opened) {
+      setPromptNotice({
+        tone: 'error',
+        message: `Could not open ${label}. Allow pop-ups for AutoAd and try again.${copied ? ' Your prompt was copied.' : ''}`,
+      })
+      return
+    }
+    if (tool === 'gemini') {
+      setPromptNotice({
+        tone: 'info',
+        message: copied
+          ? 'Gemini opened and your poster prompt is copied — press Ctrl+V (or Cmd+V) in the box.'
+          : 'Gemini opened. Use Copy poster prompt and paste it into the box.',
+      })
+      return
+    }
+    setPromptNotice({
+      tone: 'info',
+      message: `${label} opened with your poster prompt loaded in the message box.${copied ? ' It is also copied to your clipboard.' : ''}`,
+    })
+  }
+
+  async function handleApplyPosterEdit(editedBlob) {
+    if (!editedBlob) return
+    const url = makeTempUrl(editedBlob)
+    if (!url) return
+    if (!rawPosterBlob && poster.blob) {
+      setRawPosterBlob(poster.blob)
+    }
+    releasePosterUrl()
+    posterUrlRef.current = url
+    setPoster({ blob: editedBlob, url, restored: false })
+    setHasPosterEdits(true)
+    setPosterEditorOpen(false)
+    invalidateVideo()
+    resetFinalizedPost({ resetCaption: false })
+    if (projectId && ad?.id) {
+      await putStoredMedia(projectId, ad.id, MEDIA_KINDS.aiPoster, editedBlob, {
+        name: imageFilename,
+        prompt: posterMeta.prompt || '',
+        route: posterMeta.route || '',
+        callId: posterMeta.callId || '',
+        costMicro: posterMeta.costMicro || 0,
+        mediaPath: posterMeta.mediaPath || '',
+        storage: posterMeta.storage || '',
+        message: 'Poster updated with your edits.',
+      })
+    }
+    if (!mountedRef.current) return
+    setPosterNotice({
+      tone: 'info',
+      message: 'Poster edits applied! Ready to download, share or open in Canva.',
+    })
+  }
+
+  async function handleResetPosterEdit() {
+    if (!rawPosterBlob) return
+    const url = makeTempUrl(rawPosterBlob)
+    if (!url) return
+    releasePosterUrl()
+    posterUrlRef.current = url
+    setPoster({ blob: rawPosterBlob, url, restored: false })
+    setHasPosterEdits(false)
+    setPosterEditorOpen(false)
+    invalidateVideo()
+    if (projectId && ad?.id) {
+      await putStoredMedia(projectId, ad.id, MEDIA_KINDS.aiPoster, rawPosterBlob, {
+        name: imageFilename,
+        prompt: posterMeta.prompt || '',
+        route: posterMeta.route || '',
+        callId: posterMeta.callId || '',
+        costMicro: posterMeta.costMicro || 0,
+        mediaPath: posterMeta.mediaPath || '',
+        storage: posterMeta.storage || '',
+        message: posterMeta.message || '',
+      })
+    }
+    if (!mountedRef.current) return
+    setPosterNotice({
+      tone: 'info',
+      message: 'Poster reset to the original generated version.',
     })
   }
 
@@ -1547,13 +1678,13 @@ function AdMediaStudio({
             Poster, voice and beta video
           </h2>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-soft">
-            Treg creates your final AI poster from the grounded ad copy. Turn
-            that poster into a basic beta video with optional Sarvam voiceover,
+            Generate your AI poster from Sarvam&apos;s creative direction. Turn
+            it into a basic beta video with optional Sarvam Bulbul voiceover,
             then preview and hand off to Canva or share the real PNG or MP4.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <span className="ui-tag">AI visuals by Treg</span>
+          <span className="ui-tag">Powered by Sarvam</span>
           <span className="ui-tag ui-tag-solid">Beta video · Pre-release</span>
         </div>
       </div>
@@ -1580,7 +1711,7 @@ function AdMediaStudio({
                 A finished poster, not a local template
               </h3>
             </div>
-            <span className="ui-tag ui-tag-solid">Treg · 1:1 PNG</span>
+            <span className="ui-tag ui-tag-solid">AI Poster · 1:1</span>
           </div>
 
           <div className="ui-canvas-frame relative mt-4 overflow-hidden rounded-2xl border">
@@ -1609,8 +1740,8 @@ function AdMediaStudio({
                   Your AI poster will appear here.
                 </p>
                 <p className="mt-2 max-w-xs text-sm leading-relaxed text-paper-light/72">
-                  Generate once to let Treg design a finished poster with your
-                  exact headline, business name and call to action.
+                  Generate once to turn Sarvam&apos;s creative direction into a
+                  finished poster with your headline, brand name and CTA.
                 </p>
               </div>
             )}
@@ -1620,7 +1751,7 @@ function AdMediaStudio({
                   <Spinner className="mx-auto h-7 w-7" />
                   <p className="mt-3 text-sm font-semibold">{posterProgressLabel}</p>
                   <p className="mt-1 text-sm text-paper-light/72">
-                    One Treg request is running. This can take a moment.
+                    Designing your poster. This usually takes a few seconds.
                   </p>
                 </div>
               </div>
@@ -1630,15 +1761,7 @@ function AdMediaStudio({
           {poster.blob ? (
             <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink-soft">
               <span className="ui-tag">{posterModelLabel}</span>
-              {posterMeta.storage === 'supabase' ? (
-                <span className="ui-tag">Private Supabase media</span>
-              ) : null}
-              {posterMeta.costMicro ? (
-                <span className="ui-tag">
-                  Cost ${(posterMeta.costMicro / 1_000_000).toFixed(4)}
-                </span>
-              ) : null}
-              {poster.restored ? <span className="ui-tag">Restored on this device</span> : null}
+              {poster.restored ? <span className="ui-tag">Saved on this device</span> : null}
             </div>
           ) : null}
 
@@ -1655,20 +1778,14 @@ function AdMediaStudio({
           {aiUnavailable ? (
             <div className="mt-3">
               <Notice tone="warning">
-                Treg image generation is not configured on this server yet.
-                Add TREG_TOKEN on the backend to enable AI posters. No local
-                poster renderer is used as a hidden fallback.
+                AI poster generation is not configured on this server yet. You
+                can still copy or open your Sarvam-crafted poster prompt below.
               </Notice>
             </div>
           ) : (
             <p className="mt-3 text-sm leading-relaxed text-ink-soft">
-              AI poster generation uses Treg image generation for a 1K square
-              poster.
-              {routeCapSummary
-                ? ` Route caps: ${routeCapSummary}.`
-                : ' Each route has a server-side cost cap.'}{' '}
-              One request runs per click and AutoAd never retries or switches
-              providers silently.
+              Creates a square poster directly from Sarvam&apos;s grounded
+              headline, palette and business facts. One request runs per click.
               {statusLoading ? ' Checking server setup...' : ''}
             </p>
           )}
@@ -1681,14 +1798,11 @@ function AdMediaStudio({
               <p className="mt-1 text-sm leading-relaxed text-red-900/85">
                 {posterFailure.message}
               </p>
-              {nextRetryRoute ? (
-                <p className="mt-2 text-sm leading-relaxed text-red-900/80">
-                  You can trigger a separate retry with{' '}
-                  {modelShortName(nextRetryRoute)}
-                  {nextRetryCap ? ` (cap ${formatCostCap(nextRetryCap)})` : ''}.
-                  It only runs when you click.
-                </p>
-              ) : null}
+              <p className="mt-2 text-sm leading-relaxed text-red-900/80">
+                {nextRetryRoute
+                  ? 'Try again with one click, or open the preloaded prompt in ChatGPT, Claude or Perplexity below.'
+                  : 'Try again, or open the preloaded prompt in ChatGPT, Claude or Perplexity below.'}
+              </p>
             </div>
           ) : null}
 
@@ -1736,7 +1850,7 @@ function AdMediaStudio({
                     Designing poster...
                   </>
                 ) : posterFailure && nextRetryRoute ? (
-                  'Retry with another route'
+                  'Try again'
                 ) : posterFailure ? (
                   'Try AI poster again'
                 ) : poster.blob ? (
@@ -1747,6 +1861,16 @@ function AdMediaStudio({
               </button>
               {poster.blob ? (
                 <>
+                  <button
+                    type="button"
+                    onClick={() => setPosterEditorOpen((open) => !open)}
+                    disabled={
+                      disabled || posterBusy || Boolean(posterActionBusy)
+                    }
+                    className={SECONDARY_BUTTON}
+                  >
+                    {posterEditorOpen ? 'Close editor' : 'Edit poster'}
+                  </button>
                   <button
                     type="button"
                     onClick={handleDownloadPoster}
@@ -1796,48 +1920,81 @@ function AdMediaStudio({
             </div>
             <p className="text-sm leading-relaxed text-ink-soft/85">
               {poster.blob
-                ? 'Review every word in your selected ad language before posting. Regenerate manually if a spelling needs another try.'
-                : 'Start with Generate AI poster. If the Treg route fails, you choose whether to retry with another route or use the prompt escape hatch.'}
+                ? 'Use Edit poster to fix text, add prices/handles or change the mood without using extra AI credits.'
+                : 'Click Generate AI poster to create artwork from your Sarvam creative direction.'}
+            </p>
+            <p className="rounded-xl border border-amber-300/60 bg-amber-50/75 px-3 py-2 text-xs leading-relaxed text-amber-950">
+              <strong className="font-semibold">AI limit note:</strong> Daily
+              free AI poster generation allowance is limited. If generation
+              reaches its cap or you want more variations, edit the poster
+              below or open the preloaded prompt in ChatGPT, Claude or Gemini.
             </p>
           </div>
+
+          {posterEditorOpen && poster.blob ? (
+            <PosterEditor
+              sourceBlob={rawPosterBlob || poster.blob}
+              defaultHeadline={
+                ad?.creativeDirection?.headline || ad?.idea?.title || ''
+              }
+              defaultSubtext={
+                ad?.creativeDirection?.cta ||
+                (socialHandles.instagram ? `DM ${socialHandles.instagram}` : '')
+              }
+              canReset={hasPosterEdits}
+              onApply={handleApplyPosterEdit}
+              onReset={handleResetPosterEdit}
+              onClose={() => setPosterEditorOpen(false)}
+            />
+          ) : null}
 
           <details
             className="mt-4 rounded-2xl border border-ink/12 bg-white/70 p-4"
             open={Boolean(posterFailure)}
           >
             <summary className="cursor-pointer text-sm font-bold text-ink">
-              Prompt escape hatch for ChatGPT or Gemini
+              Open prompt in ChatGPT, Claude or Gemini
             </summary>
             <p className="mt-2 text-sm leading-relaxed text-ink-soft">
-              AutoAd never switches image providers silently. You can copy the
-              exact poster prompt and open ChatGPT or Gemini yourself if you
-              prefer another tool. Nothing is sent automatically.
+              Launch your Sarvam-crafted poster prompt preloaded directly in
+              ChatGPT, Claude or Perplexity — no manual copy needed. For Gemini,
+              we copy it automatically so you can paste right away.
             </p>
             <div className="mt-3 flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleOpenPromptTool('chatgpt', 'ChatGPT')}
+                className={SECONDARY_BUTTON}
+              >
+                Open in ChatGPT
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenPromptTool('claude', 'Claude')}
+                className={SECONDARY_BUTTON}
+              >
+                Open in Claude
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenPromptTool('perplexity', 'Perplexity')}
+                className={SECONDARY_BUTTON}
+              >
+                Open in Perplexity
+              </button>
+              <button
+                type="button"
+                onClick={() => handleOpenPromptTool('gemini', 'Gemini')}
+                className={SECONDARY_BUTTON}
+              >
+                Open in Gemini
+              </button>
               <button
                 type="button"
                 onClick={handleCopyPrompt}
                 className={SECONDARY_BUTTON}
               >
-                Copy poster prompt
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  openExternalUrl('https://chatgpt.com/')
-                }
-                className={SECONDARY_BUTTON}
-              >
-                Open ChatGPT
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  openExternalUrl('https://gemini.google.com/')
-                }
-                className={SECONDARY_BUTTON}
-              >
-                Open Gemini
+                Copy prompt
               </button>
             </div>
             {promptNotice ? (

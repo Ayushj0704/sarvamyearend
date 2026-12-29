@@ -389,7 +389,7 @@ class AiPosterServiceTests(unittest.TestCase):
             base64.b64decode(response.image_base64),
             PNG_BYTES,
         )
-        self.assertIn("AI poster generated with Treg.", response.message)
+        self.assertIn("AI poster generated.", response.message)
         fake.generate_image.assert_called_once()
         kwargs = fake.generate_image.call_args.kwargs
         self.assertEqual(kwargs["route"], "reapi.image-gen.gemini-3-pro-image")
@@ -564,6 +564,8 @@ class AiPosterServiceTests(unittest.TestCase):
 class StudioApiTests(unittest.TestCase):
     def test_ai_status_reports_routes_without_exposing_secrets(self):
         with patch("backend.api.studio.get_treg_token", return_value="secret-token"), patch(
+            "backend.api.studio.active_image_provider", return_value="treg"
+        ), patch(
             "backend.api.studio.storage_configured", return_value=True
         ), patch(
             "backend.api.studio.db.database_configured", return_value=True
@@ -575,6 +577,8 @@ class StudioApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         data = response.json()
         self.assertTrue(data["treg_configured"])
+        self.assertTrue(data["image_configured"])
+        self.assertEqual(data["image_provider"], "treg")
         self.assertTrue(data["supabase_configured"])
         self.assertTrue(data["database_configured"])
         self.assertEqual(data["media_bucket"], "autoad-media")
@@ -584,6 +588,74 @@ class StudioApiTests(unittest.TestCase):
         self.assertEqual(data["image_max_cost_usd"], "0.05")
         self.assertEqual(data["image_retry_max_cost_usd"], "0.15")
         self.assertEqual(data["image_retry_alt_max_cost_usd"], "0.05")
+
+    def test_cloudflare_ai_client_and_poster_orchestration(self):
+        from backend.services.cloudflare_ai import (
+            CloudflareAIClient,
+            CloudflareAIConfig,
+            CloudflareAIError,
+            CloudflareImageResult,
+        )
+
+        jpeg_bytes = b"\xff\xd8\xff\xe0" + b"fake-jpeg" * 16
+        encoded = base64.b64encode(jpeg_bytes).decode("ascii")
+        seen = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(request)
+            self.assertEqual(
+                str(request.url),
+                "https://api.cloudflare.com/client/v4/accounts/acc-123/ai/run/@cf/black-forest-labs/flux-1-schnell",
+            )
+            self.assertEqual(request.headers["authorization"], "Bearer cf-tok")
+            body = json.loads(request.content)
+            self.assertLessEqual(len(body["prompt"]), 2048)
+            self.assertEqual(body["steps"], 6)
+            return httpx.Response(
+                200,
+                json={"success": True, "result": {"image": encoded}},
+                headers={"cf-ray": "ray-xyz"},
+            )
+
+        cf_client = CloudflareAIClient(
+            CloudflareAIConfig(
+                account_id="acc-123",
+                api_token="cf-tok",
+                model="@cf/black-forest-labs/flux-1-schnell",
+                steps=6,
+            ),
+            transport=httpx.MockTransport(handler),
+        )
+        result = cf_client.generate_image("A" * 3000)
+        self.assertEqual(result.image_bytes, jpeg_bytes)
+        self.assertEqual(result.mime_type, "image/jpeg")
+        self.assertEqual(result.call_id, "ray-xyz")
+        self.assertEqual(len(seen), 1)
+
+        unconfigured = CloudflareAIClient(CloudflareAIConfig())
+        with self.assertRaises(CloudflareAIError) as caught:
+            unconfigured.generate_image("test")
+        self.assertEqual(caught.exception.status_code, 503)
+
+        fake_cf = MagicMock()
+        fake_cf.generate_image.return_value = CloudflareImageResult(
+            image_bytes=jpeg_bytes,
+            mime_type="image/jpeg",
+            route="@cf/black-forest-labs/flux-1-schnell",
+            call_id="ray-1",
+        )
+        payload = AiPosterRequest(
+            business_name="Meera Candles",
+            headline="Glow this Diwali",
+            language="en",
+        )
+        with patch.object(ai_poster, "storage_configured", return_value=False):
+            poster = generate_ai_poster(payload, cloudflare_client=fake_cf)
+        self.assertTrue(poster.ok)
+        self.assertEqual(poster.mime_type, "image/jpeg")
+        self.assertEqual(poster.storage, "inline")
+        self.assertEqual(base64.b64decode(poster.image_base64), jpeg_bytes)
+        fake_cf.generate_image.assert_called_once()
 
     def test_ai_poster_route_records_treg_call_and_returns_image(self):
         result = AiPosterResponse(

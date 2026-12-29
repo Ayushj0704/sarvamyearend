@@ -172,7 +172,7 @@ export default function BrandSplashPage({ onReveal, onFinish }) {
             <span className="brand-splash-sheen" aria-hidden="true" />
             <div className="brand-splash-mark-wrap">
               <span className="brand-splash-mark-glow" aria-hidden="true" />
-              <BrandMark className="brand-splash-mark h-20 w-20 sm:h-28 sm:w-28" />
+              <BrandMark className="brand-splash-mark h-28 w-28 sm:h-36 sm:w-36" />
             </div>
             <div
               className="brand-wordmark brand-splash-wordmark mt-5 flex text-[clamp(4rem,12vw,8.5rem)]"

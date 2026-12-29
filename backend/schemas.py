@@ -475,6 +475,8 @@ class WorkspaceSaveRequest(StrictModel):
 
 class AiStatusResponse(StrictModel):
     treg_configured: bool = False
+    image_configured: bool = False
+    image_provider: str = "none"
     supabase_configured: bool = False
     database_configured: bool = False
     image_model: str = ""

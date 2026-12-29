@@ -38,6 +38,14 @@ function isQuotaExceeded(error) {
   )
 }
 
+function tryWriteStore(target, store) {
+  try {
+    target.setItem(STORAGE_KEY, JSON.stringify(store))
+  } catch {
+    // Storage may be read-only or full; callers still receive the recovered store.
+  }
+}
+
 /**
  * Never throws.
  * Returns { store, status, message } where status is one of:
@@ -70,14 +78,23 @@ export function loadStore(storage) {
   try {
     parsed = JSON.parse(stored)
   } catch {
-    return fallback('recovered', STORAGE_MESSAGES.corrupt)
+    const clean = createEmptyStore()
+    tryWriteStore(target, clean)
+    return { store: clean, status: 'recovered', message: STORAGE_MESSAGES.corrupt }
   }
 
   const normalized = normalizeStore(parsed)
   if (!normalized) {
-    return fallback('recovered', STORAGE_MESSAGES.corrupt)
+    const clean = createEmptyStore()
+    tryWriteStore(target, clean)
+    return { store: clean, status: 'recovered', message: STORAGE_MESSAGES.corrupt }
   }
   if (normalized.changed) {
+    // Persist the cleaned/migrated copy so future loads never repeat the banner.
+    tryWriteStore(target, normalized.store)
+    if (normalized.migratedOnly) {
+      return { store: normalized.store, status: 'ok', message: '' }
+    }
     return {
       store: normalized.store,
       status: 'recovered',

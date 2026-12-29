@@ -7,11 +7,11 @@ const MARQUEE = [
   'Homepreneurs',
   'Social sellers',
   'Solopreneurs',
-  'Grounded in your business',
+  'Powered by Sarvam',
   '12 Indian languages',
-  'AI posters by Treg',
-  'Copy and voice by Sarvam',
-  'Real media sharing',
+  'Sarvam 105B copy',
+  'Saaras v4 voice input',
+  'Bulbul v4 Flash voiceover',
 ]
 
 const PERSONAS = [
@@ -64,7 +64,7 @@ const STEPS = [
     number: '4',
     kicker: 'Generate and share',
     title: 'Poster, voice and beta video.',
-    body: 'Generate an AI poster with Treg, add a Bulbul voiceover, make a basic beta video and hand it to Canva or share the media.',
+    body: 'Generate a finished AI poster, add a Sarvam Bulbul voiceover, make a basic beta video and hand it to Canva or share the media.',
     accent: 'bg-[#9ecfc0] text-[#1d2a23]',
   },
 ]
@@ -73,7 +73,7 @@ const STUDIO_CARDS = [
   {
     tag: 'AI poster',
     title: 'A finished poster, not a template.',
-    body: 'Treg builds the final artwork from your exact headline, product facts, palette and language. Retry manually with a second route if a generation misses.',
+    body: 'Built straight from Sarvam’s creative direction — your exact headline, product facts, palette and language in a ready-to-share square poster.',
     className: 'bg-[#f8e4af] text-ink md:col-span-7',
     accent: 'bg-[#fffaf0]',
     icon: 'poster',
@@ -294,8 +294,8 @@ function LandingPage() {
 
             <p className="mt-8 max-w-[560px] text-lg leading-relaxed text-ink-soft sm:text-xl">
               Turn one occasion into grounded caption and WhatsApp copy, a natural
-              voiceover, an AI poster and a basic beta video. Built on Sarvam,
-              with AI visuals by Treg.
+              voiceover, an AI poster and a basic beta video — powered by Sarvam
+              for Indian businesses.
             </p>
 
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -317,11 +317,11 @@ function LandingPage() {
             <div className="mt-9 flex flex-wrap gap-x-6 gap-y-3 text-sm font-medium text-ink-soft">
               <span className="inline-flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-[#2c6e5d]" aria-hidden="true" />
-                Copy and voice by Sarvam
+                Copy &amp; direction by Sarvam 105B
               </span>
               <span className="inline-flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-[#e8795c]" aria-hidden="true" />
-                AI posters by Treg
+                Voice by Saaras &amp; Bulbul
               </span>
               <span className="inline-flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-[#4d8da1]" aria-hidden="true" />
@@ -337,12 +337,6 @@ function LandingPage() {
           </div>
 
           <div className="relative flex justify-center lg:justify-end">
-            <div className="ed-hero-sticker ed-hero-sticker-a hidden rounded-2xl bg-[#e8795c] px-4 py-3 text-sm font-bold text-[#fffaf0] shadow-lg sm:block">
-              Caption, voice and visuals in one place
-            </div>
-            <div className="ed-hero-sticker ed-hero-sticker-b hidden rounded-2xl bg-[#b9dce8] px-4 py-3 text-sm font-bold text-ink shadow-lg sm:block">
-              Made for real small businesses
-            </div>
             <div className="ed-phone-stage relative w-full max-w-[500px]">
               <HeroAdShop />
             </div>
@@ -410,8 +404,9 @@ function LandingPage() {
               <div className="mt-8 rounded-3xl border border-ink/12 bg-[#f8e4af] p-5">
                 <p className="text-sm font-bold tracking-[0.08em] text-ink uppercase">Sarvam at the core</p>
                 <p className="mt-2 text-base leading-relaxed text-ink/80">
-                  Copy, creative direction, language and voice all run through
-                  Sarvam. Treg is only for AI visuals and product context.
+                  Copy, creative direction, language understanding, voice input
+                  and voiceover all run through Sarvam — India&apos;s sovereign
+                  AI stack.
                 </p>
               </div>
             </div>
@@ -505,10 +500,10 @@ function LandingPage() {
                 business and fluent in the language your customers read.
               </p>
               <div className="mt-8 inline-flex flex-wrap items-center gap-3 rounded-2xl border border-paper/15 bg-white/[0.05] px-4 py-3">
-                <span className="text-sm font-semibold text-[#f0c259]">Treg</span>
+                <span className="text-sm font-semibold text-[#f0c259]">Sarvam AI</span>
                 <span className="text-sm text-paper/70">
-                  AI image generation and product page context only. No direct
-                  Gemini billing.
+                  One sovereign intelligence layer for copy, speech, direction
+                  and 12 Indian languages.
                 </span>
               </div>
             </div>

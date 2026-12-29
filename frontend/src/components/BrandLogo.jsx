@@ -1,4 +1,4 @@
-export function BrandMark({ className = 'h-10 w-10' }) {
+export function BrandMark({ className = 'h-14 w-14' }) {
   return (
     <img
       src="/autoad/logo.png"

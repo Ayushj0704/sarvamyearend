@@ -594,6 +594,59 @@ export function normalizeProject(input, now = new Date().toISOString()) {
   return { id, createdAt, updatedAt, profile, ads }
 }
 
+function hasOnlySchemaMigrations(input, store) {
+  if (input.projects.length !== store.projects.length) return false
+  for (let i = 0; i < input.projects.length; i += 1) {
+    const rawPrj = input.projects[i]
+    const cleanPrj = store.projects[i]
+    if (!isRecord(rawPrj) || rawPrj.id !== cleanPrj.id) return false
+    const rawProfile = isRecord(rawPrj.profile) ? rawPrj.profile : null
+    if (!rawProfile) return false
+    if (
+      rawProfile.businessName !== cleanPrj.profile.businessName ||
+      rawProfile.products !== cleanPrj.profile.products
+    ) {
+      return false
+    }
+    if (
+      rawProfile.logoDataUrl !== undefined &&
+      rawProfile.logoDataUrl !== null &&
+      String(rawProfile.logoDataUrl).trim() !== '' &&
+      rawProfile.logoDataUrl !== cleanPrj.profile.logoDataUrl
+    ) {
+      return false
+    }
+    if (rawPrj.ads !== undefined && !Array.isArray(rawPrj.ads)) return false
+    const rawAds = Array.isArray(rawPrj.ads) ? rawPrj.ads : []
+    if (rawAds.length !== cleanPrj.ads.length) return false
+    for (let j = 0; j < rawAds.length; j += 1) {
+      const rawAd = rawAds[j]
+      const cleanAd = cleanPrj.ads[j]
+      if (!isRecord(rawAd) || rawAd.id !== cleanAd.id) return false
+      if (rawAd.occasion !== cleanAd.occasion) return false
+    }
+    if (
+      rawProfile.tone !== undefined &&
+      rawProfile.tone !== cleanPrj.profile.tone
+    ) {
+      return false
+    }
+    if (
+      rawProfile.language !== undefined &&
+      rawProfile.language !== cleanPrj.profile.language
+    ) {
+      return false
+    }
+    if (
+      rawProfile.prices !== undefined &&
+      rawProfile.prices !== cleanPrj.profile.prices
+    ) {
+      return false
+    }
+  }
+  return true
+}
+
 /**
  * Tolerant cleanup of the whole store.
  * Returns null when the stored value is not a usable AutoAd store.
@@ -617,9 +670,12 @@ export function normalizeStore(input, { now = new Date().toISOString() } = {}) {
   }
 
   const store = { version: DATA_VERSION, projects }
+  const changed = stableStringify(store) !== stableStringify(input)
+  const migratedOnly = changed ? hasOnlySchemaMigrations(input, store) : false
   return {
     store,
-    changed: stableStringify(store) !== stableStringify(input),
+    changed,
+    ...(migratedOnly ? { migratedOnly: true } : {}),
   }
 }
 

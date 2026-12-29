@@ -65,7 +65,7 @@ function ProjectsPage({ projects }) {
               <span className="ui-tag">
                 {totalAds} saved {totalAds === 1 ? 'ad' : 'ads'}
               </span>
-              <span className="ui-tag">AI visuals with Treg</span>
+              <span className="ui-tag">Powered by Sarvam</span>
             </div>
           ) : null}
         </div>

@@ -34,6 +34,8 @@ from ..services.canva import (
     generate_pkce_pair,
     generate_state,
     get_canva_config,
+    is_loopback_host,
+    is_loopback_url,
     sanitize_return_to,
 )
 from ..services.secure_session import (
@@ -239,6 +241,30 @@ def _parse_spec(raw: str, model_type):
         ) from None
 
 
+def _request_host(request: Request) -> str:
+    forwarded = (
+        request.headers.get("x-forwarded-host", "").split(",")[0].strip()
+    )
+    raw = forwarded or request.headers.get("host", "") or (request.url.hostname or "")
+    # Strip optional port while preserving IPv6 literals.
+    if raw.startswith("[") and "]" in raw:
+        return raw[1 : raw.index("]")]
+    return raw.rsplit(":", 1)[0].strip()
+
+
+def _redirect_uri_is_mismatched_local(request: Request, config: CanvaConfig) -> bool:
+    """True when a deployed non-local host still has a loopback redirect URI."""
+    if not config.redirect_uri:
+        return False
+    req_host = _request_host(request)
+    if not req_host or is_loopback_host(req_host):
+        return False
+    # FastAPI TestClient uses 'testserver' as host; don't break unit tests.
+    if req_host.lower() == "testserver":
+        return False
+    return is_loopback_url(config.redirect_uri)
+
+
 def _status_payload(request: Request, config: CanvaConfig) -> dict[str, Any]:
     session = _load_session(request, config)
     connected = bool(session)
@@ -248,7 +274,13 @@ def _status_payload(request: Request, config: CanvaConfig) -> dict[str, Any]:
             expired = int(session.get("expires_at") or 0) <= int(time.time())
         except (TypeError, ValueError):
             expired = True
-    if not config.configured:
+    mismatched_local = _redirect_uri_is_mismatched_local(request, config)
+    if mismatched_local:
+        message = (
+            "Canva direct sign-in is not configured for this live URL yet. "
+            "Download for Canva still works."
+        )
+    elif not config.configured:
         message = (
             "Canva direct editing is not configured on this server yet. "
             "Download for Canva still works."
@@ -259,14 +291,17 @@ def _status_payload(request: Request, config: CanvaConfig) -> dict[str, Any]:
         message = "Your Canva session expired. Connect Canva again to keep editing."
     else:
         message = "Canva is connected for direct poster and video handoff."
+    missing = list(config.missing_fields)
+    if mismatched_local and "CANVA_REDIRECT_URI" not in missing:
+        missing.append("CANVA_REDIRECT_URI")
     payload = CanvaStatusResponse(
-        configured=config.configured,
-        connected=connected,
+        configured=bool(config.configured and not mismatched_local),
+        connected=bool(connected and not mismatched_local),
         expired=expired,
         scopes=list(config.scopes),
-        missing=config.missing_fields,
+        missing=missing,
         video_template_configured=bool(
-            config.configured and config.video_template_configured
+            config.configured and not mismatched_local and config.video_template_configured
         ),
         message=message,
     )
@@ -304,11 +339,12 @@ def canva_oauth_start(
     request: Request,
 ) -> JSONResponse:
     config = get_canva_config()
-    if not config.configured:
+    if not config.configured or _redirect_uri_is_mismatched_local(request, config):
         raise HTTPException(
             status_code=503,
             detail=(
-                "Canva direct editing is not configured on this server yet. "
+                "Canva direct sign-in is not configured for this live URL yet. "
+                "Update CANVA_REDIRECT_URI to this site's HTTPS callback URL. "
                 "Download for Canva still works."
             ),
         )
@@ -331,11 +367,12 @@ def canva_oauth_start_redirect(
     return_to: str = Query(default=""),
 ) -> RedirectResponse:
     config = get_canva_config()
-    if not config.configured:
+    if not config.configured or _redirect_uri_is_mismatched_local(request, config):
         raise HTTPException(
             status_code=503,
             detail=(
-                "Canva direct editing is not configured on this server yet. "
+                "Canva direct sign-in is not configured for this live URL yet. "
+                "Update CANVA_REDIRECT_URI to this site's HTTPS callback URL. "
                 "Download for Canva still works."
             ),
         )

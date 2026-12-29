@@ -34,6 +34,7 @@ function AutoAdApp() {
   const { path, navigate } = useRouter()
   const [loadResult] = useState(() => loadStore())
   const [store, setStore] = useState(loadResult.store)
+  const [cloudHydrating, setCloudHydrating] = useState(true)
   const [banner, setBanner] = useState(() => {
     if (!loadResult.message) return null
     return {
@@ -90,7 +91,7 @@ function AutoAdApp() {
             return
           }
           const normalized = normalizeStore(cloudStore)
-          if (normalized && !normalized.changed) {
+          if (normalized && (!normalized.changed || normalized.migratedOnly)) {
             const current = JSON.stringify(storeRef.current)
             const remote = JSON.stringify(normalized.store)
             if (remote !== current) {
@@ -125,6 +126,8 @@ function AutoAdApp() {
         }
       } catch {
         // Local storage remains the reliable fallback when sync is offline.
+      } finally {
+        if (!cancelled) setCloudHydrating(false)
       }
     }
     hydrate()
@@ -258,6 +261,15 @@ function AutoAdApp() {
           store={store}
           onSaveStore={saveStoreChange}
         />
+      )
+    } else if (match && cloudHydrating) {
+      page = (
+        <div className="mx-auto max-w-md py-24 text-center">
+          <p className="font-editorial text-3xl text-ink">Loading project…</p>
+          <p className="mt-2 text-sm text-ink-soft">
+            Checking your synced workspace.
+          </p>
+        </div>
       )
     } else if (match) {
       page = (
