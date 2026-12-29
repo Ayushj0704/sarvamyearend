@@ -430,10 +430,8 @@ function CreativeKit({
                 </h2>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <span
-                  className={`ui-kit-count ${text.length > AD_LIMITS.contentPiece ? 'is-over' : ''}`}
-                >
-                  {text.length}/{AD_LIMITS.contentPiece} characters
+                <span className="ui-kit-count">
+                  {text.length} characters
                 </span>
                 <button
                   type="button"
@@ -473,7 +471,6 @@ function CreativeKit({
                     name={piece.key}
                     value={text}
                     onChange={(event) => onChange?.(piece.key, event.target.value)}
-                    maxLength={AD_LIMITS.contentPiece}
                     rows={piece.rows}
                     disabled={disabled}
                     className="ui-input mt-3 min-h-[240px] w-full resize-y rounded-2xl border border-ink/15 bg-white px-4 py-3.5 text-[15px] leading-[1.65] text-ink shadow-sm focus:border-cobalt focus:outline-none focus:ring-2 focus:ring-cobalt/15"

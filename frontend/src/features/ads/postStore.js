@@ -7,8 +7,8 @@
 export const SOCIALS_STORAGE_KEY = 'autoad.socials.v1'
 export const FINAL_POSTS_STORAGE_KEY = 'autoad.final-posts.v1'
 
-export const HANDLE_LIMIT = 80
-export const CAPTION_LIMIT = 2200
+export const HANDLE_LIMIT = 500
+export const CAPTION_LIMIT = 50000
 
 export const CANVA_LINKS = Object.freeze({
   image: 'https://www.canva.com/create/',

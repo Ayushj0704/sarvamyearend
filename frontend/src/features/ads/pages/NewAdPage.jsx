@@ -493,9 +493,6 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
               >
                 Occasion
               </label>
-              <span className="ui-tag">
-                {occasion.length}/{AD_LIMITS.occasion}
-              </span>
             </div>
             <textarea
               ref={occasionInputRef}
@@ -504,7 +501,6 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
               rows={2}
               value={occasion}
               onChange={handleOccasionChange}
-              maxLength={AD_LIMITS.occasion}
               disabled={isLoadingIdeas}
               placeholder="e.g. New Year gifting for my candle shop"
               aria-invalid={occasionError ? 'true' : undefined}
@@ -529,7 +525,7 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
                 onTranscript={handleTranscript}
                 onBusyChange={setIsVoiceBusy}
                 buttonLabel="Speak occasion"
-                hint="Record up to 30 seconds or upload a clip. The transcript fills the box above, and you can edit it."
+                hint="Record your occasion or upload an audio clip. The transcript fills the box above, and you can edit it."
                 disabled={isLoadingIdeas}
               />
             </div>

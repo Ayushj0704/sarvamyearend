@@ -2536,7 +2536,7 @@ function AdMediaStudio({
                   Post caption
                 </label>
                 <span className="text-sm text-ink-soft/60">
-                  {postCaption.length}/{CAPTION_LIMIT}
+                  {postCaption.length} chars
                 </span>
               </div>
               <textarea
@@ -2544,7 +2544,6 @@ function AdMediaStudio({
                 name="finalPostCaption"
                 value={postCaption}
                 onChange={handlePostCaptionChange}
-                maxLength={CAPTION_LIMIT}
                 rows={5}
                 disabled={disabled}
                 placeholder="Write or edit the caption for your complete post."
@@ -2576,7 +2575,6 @@ function AdMediaStudio({
                         onChange={(event) =>
                           handleHandleChange(field.key, event.target.value)
                         }
-                        maxLength={HANDLE_LIMIT}
                         inputMode={field.inputMode}
                         autoComplete="off"
                         spellCheck="false"

@@ -351,7 +351,7 @@ function VoiceInput({
   let statusText = ''
   if (phase === 'requesting') statusText = 'Waiting for microphone permission…'
   else if (isRecording) {
-    statusText = `Recording… ${formatDuration(elapsed)} / ${formatDuration(MAX_RECORDING_SECONDS)}`
+    statusText = `Recording… ${formatDuration(elapsed)}`
   } else if (phase === 'transcribing') {
     statusText = 'Turning your voice into text…'
   }

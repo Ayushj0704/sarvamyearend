@@ -259,7 +259,7 @@ export default function PosterEditor({
               id="poster-edit-text"
               rows={2}
               value={text}
-              onChange={(e) => setText(e.target.value.slice(0, 120))}
+              onChange={(e) => setText(e.target.value)}
               placeholder="e.g. Festive Gift Box · ₹499"
               className="mt-1 w-full resize-none rounded-xl border border-ink/15 bg-paper-light/60 px-3 py-2 text-sm text-ink focus:border-cobalt focus:outline-none"
             />
@@ -276,7 +276,7 @@ export default function PosterEditor({
               id="poster-edit-subtext"
               type="text"
               value={subtext}
-              onChange={(e) => setSubtext(e.target.value.slice(0, 80))}
+              onChange={(e) => setSubtext(e.target.value)}
               placeholder="e.g. DM @yourbrand to order"
               className="mt-1 w-full rounded-xl border border-ink/15 bg-paper-light/60 px-3 py-2 text-sm text-ink focus:border-cobalt focus:outline-none"
             />

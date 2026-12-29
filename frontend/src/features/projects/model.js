@@ -56,15 +56,15 @@ export const TONE_VALUES = Object.freeze(TONES.map((item) => item.value))
 export const DEFAULT_TONE = 'friendly'
 
 export const PROFILE_LIMITS = Object.freeze({
-  businessName: 80,
-  products: 1200,
-  prices: 500,
-  productLink: 500,
-  productInsights: 2000,
-  socialLink: 300,
-  socialInsightHandle: 80,
-  socialInsightSummary: 800,
-  socialInsightUrl: 300,
+  businessName: 2000,
+  products: 20000,
+  prices: 10000,
+  productLink: 4000,
+  productInsights: 20000,
+  socialLink: 2000,
+  socialInsightHandle: 500,
+  socialInsightSummary: 10000,
+  socialInsightUrl: 2000,
 })
 
 export const SOCIAL_INSIGHT_PLATFORMS = Object.freeze([
@@ -91,11 +91,11 @@ export const SOCIAL_INSIGHT_SOURCE_LABELS = Object.freeze({
 })
 
 export const AD_LIMITS = Object.freeze({
-  occasion: 500,
-  changeRequest: 500,
-  ideaTitle: 160,
-  ideaReason: 600,
-  contentPiece: 4000,
+  occasion: 10000,
+  changeRequest: 10000,
+  ideaTitle: 1000,
+  ideaReason: 4000,
+  contentPiece: 50000,
 })
 
 // Only the profile and the most recent 3 finalised ads are ever sent to the model.

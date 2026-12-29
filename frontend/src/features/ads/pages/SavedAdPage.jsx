@@ -495,22 +495,18 @@ function SavedAdPage({ project, ad, store, onSaveStore }) {
                 name="changeRequest"
                 value={changeRequest}
                 onChange={handleChangeRequestChange}
-                maxLength={AD_LIMITS.changeRequest}
                 rows={3}
                 disabled={isRevising}
                 placeholder="e.g. Make the caption shorter and keep the WhatsApp message friendly."
                 className={`mt-2 resize-y ${INPUT_CLASS}`}
               />
-              <p className="mt-1 text-right text-sm text-ink-soft/80">
-                {changeRequest.length}/{AD_LIMITS.changeRequest}
-              </p>
 
               <div className="ui-mic-panel">
                 <VoiceInput
                   onTranscript={handleTranscript}
                   onBusyChange={setIsVoiceBusy}
                   buttonLabel="Record change"
-                  hint="Up to 30 seconds. Edit the transcript above before applying."
+                  hint="Speak the changes you want. Edit the transcript above before applying."
                   disabled={isRevising}
                 />
               </div>

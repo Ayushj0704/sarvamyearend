@@ -470,7 +470,6 @@ function ProjectForm({
           type="text"
           value={values.businessName}
           onChange={handleChange}
-          maxLength={PROFILE_LIMITS.businessName}
           placeholder="e.g. Meera Candles"
           autoComplete="organization"
           required
@@ -563,7 +562,6 @@ function ProjectForm({
           name="products"
           value={values.products}
           onChange={handleChange}
-          maxLength={PROFILE_LIMITS.products}
           rows={4}
           placeholder={'e.g. Handmade soy candles\nGift sets'}
           required
@@ -590,7 +588,6 @@ function ProjectForm({
           name="prices"
           value={values.prices}
           onChange={handleChange}
-          maxLength={PROFILE_LIMITS.prices}
           rows={2}
           placeholder="e.g. Gift set ₹499 · Single candle ₹199"
           aria-invalid={errors.prices ? 'true' : undefined}
@@ -623,7 +620,6 @@ function ProjectForm({
               inputMode="url"
               value={values.productLink}
               onChange={handleChange}
-              maxLength={PROFILE_LIMITS.productLink}
               placeholder="https://your-shop.example/product"
               aria-invalid={errors.productLink ? 'true' : undefined}
               aria-describedby={describedBy('productLink')}
@@ -684,7 +680,6 @@ function ProjectForm({
             name="productInsights"
             value={values.productInsights}
             onChange={handleChange}
-            maxLength={PROFILE_LIMITS.productInsights}
             rows={3}
             placeholder="e.g. Hand-poured soy wax, jasmine scent, reusable glass jar"
             aria-invalid={errors.productInsights ? 'true' : undefined}
@@ -726,7 +721,6 @@ function ProjectForm({
                   inputMode="url"
                   value={values.socialLinks?.[key] ?? ''}
                   onChange={handleSocialChange}
-                  maxLength={PROFILE_LIMITS.socialLink}
                   placeholder="https://"
                   className={`mt-1.5 ${fieldClass(errors.socialLinks)}`}
                 />
@@ -799,7 +793,6 @@ function ProjectForm({
                             event.target.value,
                           )
                         }
-                        maxLength={PROFILE_LIMITS.socialInsightUrl}
                         placeholder="https://"
                         className={`mt-1.5 ${fieldClass(errors.socialInsights)}`}
                       />
@@ -822,7 +815,6 @@ function ProjectForm({
                             event.target.value,
                           )
                         }
-                        maxLength={PROFILE_LIMITS.socialInsightHandle}
                         placeholder="@yourbrand"
                         className={`mt-1.5 ${fieldClass(errors.socialInsights)}`}
                       />
@@ -846,7 +838,6 @@ function ProjectForm({
                           event.target.value,
                         )
                       }
-                      maxLength={PROFILE_LIMITS.socialInsightSummary}
                       placeholder="Audience, content themes and what ads should reflect"
                       className={`mt-1.5 resize-y ${fieldClass(errors.socialInsights)}`}
                     />

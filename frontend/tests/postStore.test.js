@@ -39,13 +39,13 @@ test('sanitizeHandlesInput limits lengths and ignores bad shapes', () => {
     x: '',
     facebook: '',
   })
-  const long = 'a'.repeat(120)
+  const long = 'a'.repeat(600)
   const clean = sanitizeHandlesInput({
     instagram: long,
     whatsapp: 123,
     x: '@mybrand',
   })
-  assert.equal(clean.instagram.length, 80)
+  assert.equal(clean.instagram.length, 500)
   assert.equal(clean.whatsapp, '')
   assert.equal(clean.x, '@mybrand')
   assert.equal(clean.facebook, '')

@@ -132,8 +132,8 @@ test('profile defaults and strict validation', () => {
 
   const tooLong = validateProfile({
     ...VALID_PROFILE,
-    businessName: 'x'.repeat(81),
-    prices: 'p'.repeat(501),
+    businessName: 'x'.repeat(2001),
+    prices: 'p'.repeat(10001),
   })
   assert.equal(tooLong.valid, false)
   assert.ok(tooLong.errors.businessName)

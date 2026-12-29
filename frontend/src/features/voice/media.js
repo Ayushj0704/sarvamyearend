@@ -3,8 +3,8 @@
  * Limits follow the Saaras v4 REST docs: 30 seconds per clip.
  */
 
-export const MAX_RECORDING_SECONDS = 30
-export const MAX_AUDIO_FILE_BYTES = 10 * 1024 * 1024
+export const MAX_RECORDING_SECONDS = 300
+export const MAX_AUDIO_FILE_BYTES = 25 * 1024 * 1024
 
 const RECORDER_MIME_CANDIDATES = [
   'audio/webm;codecs=opus',
@@ -75,7 +75,7 @@ export function validateAudioFile(file) {
     return 'That audio file is empty. Choose another file or record again.'
   }
   if (file.size > MAX_AUDIO_FILE_BYTES) {
-    return 'Audio file is too large. Choose a clip of 30 seconds or less (under 10 MB).'
+    return 'Audio file is too large (must be under 25 MB).'
   }
   return ''
 }
