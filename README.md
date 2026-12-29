@@ -84,7 +84,8 @@ complete social post, without inventing prices, discounts, claims or urgency.
 - **Canva handoff**: poster and video preview before any Canva login. When Canva Connect
   is not configured or not connected, the buttons keep the honest download fallback:
   they download the real PNG or MP4 and copy the full post text, and never open the Canva
-  homepage. When configured, `Connect Canva` starts official Canva OAuth with PKCE and
+  homepage. When configured, `Connect Canva` starts official Canva OAuth with PKCE on
+  the configured redirect URI origin so the sign-in cookie reaches the callback, and
   keeps tokens in encrypted HttpOnly cookies. `Open in Canva` opens the returned
   `edit_url` in a new tab. AI posters upload as the image layer in a new Canva design;
   editable text inside Canva requires configured Canva Brand Templates and is not
@@ -265,6 +266,12 @@ characters) to `.env` on the server only. For editable text inside video designs
 set `CANVA_VIDEO_TEMPLATE_ID` and `CANVA_VIDEO_FIELD_MAP` to match your Canva Brand
 Template field names. Keep `CANVA_COOKIE_SECURE=true` on HTTPS deployments.
 
+For local HTTP testing, register and set a loopback callback such as
+`http://localhost:8000/api/canva/oauth/callback` in both your Canva app and
+`CANVA_REDIRECT_URI`. The OAuth flow starts on that callback origin so the sign-in
+cookie is stored on the host that receives the callback. Plain HTTP loopback cookies
+never receive the Secure flag, even when `CANVA_COOKIE_SECURE=true` is set.
+
 Start the API from the repository root:
 
 ```bash
@@ -328,10 +335,11 @@ npm run build
 
 Verified in this working tree:
 
-- Backend: 90 unittest tests pass, including mocked Treg poster and context calls,
+- Backend: 91 unittest tests pass, including mocked Treg poster and context calls,
   route-specific cost caps, private Supabase upload, workspace cookie and fallback
-  behavior, beta video endpoints, Canva PNG image-layer handoff, Canva OAuth and video
-  autofill paths, Sarvam fixtures, SSRF protection and validation flows.
+  behavior, beta video endpoints, Canva PNG image-layer handoff, Canva OAuth origin and
+  cookie handling, video autofill paths, Sarvam fixtures, SSRF protection and validation
+  flows.
 - Frontend: 100 Node tests pass, including AI studio API payloads, single-request and
   no-retry behavior, status normalization, beta video upload handling and link context.
 - `npm run lint` passes with three existing React state-in-effect warnings, and

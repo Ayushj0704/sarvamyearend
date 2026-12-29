@@ -398,6 +398,14 @@ class CanvaOAuthTests(unittest.TestCase):
             )
             self.assertEqual(start.status_code, 200)
             authorize_url = start.json()["authorize_url"]
+            start_url = urlparse(start.json()["start_url"])
+            self.assertEqual(start_url.scheme, "https")
+            self.assertEqual(start_url.netloc, "autoad.example")
+            self.assertEqual(start_url.path, "/api/canva/oauth/start")
+            self.assertEqual(
+                parse_qs(start_url.query)["return_to"],
+                ["/projects/p1/ads/a1?tab=media"],
+            )
             query = parse_qs(urlparse(authorize_url).query)
             state = query["state"][0]
             challenge = query["code_challenge"][0]
@@ -462,6 +470,33 @@ class CanvaOAuthTests(unittest.TestCase):
             self.assertTrue(status.json()["configured"])
             self.assertTrue(status.json()["connected"])
             self.assertFalse(status.json()["expired"])
+
+    def test_oauth_start_uses_callback_origin_and_allows_loopback_http(self):
+        env = canva_env(
+            CANVA_REDIRECT_URI="http://localhost:8000/api/canva/oauth/callback",
+            CANVA_COOKIE_SECURE="true",
+        )
+        with patch.dict(os.environ, env, clear=False):
+            client = TestClient(app, base_url="http://localhost:8000")
+            start = client.post(
+                "/api/canva/oauth/start",
+                json={"return_to": "/projects/p1/ads/a1"},
+            )
+            redirect = client.get(
+                "/api/canva/oauth/start",
+                params={"return_to": "/projects/p1/ads/a1"},
+                follow_redirects=False,
+            )
+        self.assertEqual(start.status_code, 200)
+        self.assertEqual(
+            start.json()["start_url"],
+            "http://localhost:8000/api/canva/oauth/start?return_to=%2Fprojects%2Fp1%2Fads%2Fa1",
+        )
+        self.assertEqual(redirect.status_code, 302)
+        self.assertIn("https://www.canva.test/oauth/authorize?", redirect.headers["location"])
+        set_cookie = redirect.headers.get("set-cookie", "").lower()
+        self.assertIn("autoad_canva_oauth=", set_cookie)
+        self.assertNotIn("; secure", set_cookie)
 
     def test_expired_session_refreshes_and_disconnect_clears_cookie(self):
         with patch.dict(os.environ, canva_env(), clear=False):

@@ -10,7 +10,7 @@ import secrets
 import time
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import parse_qsl, quote, urlencode, urlparse
+from urllib.parse import parse_qsl, quote, urlencode, urlparse, urlunparse
 
 import httpx
 
@@ -169,6 +169,28 @@ def build_authorize_url(config: CanvaConfig, *, state: str, challenge: str) -> s
         "redirect_uri": config.redirect_uri,
     }
     return f"{config.authorize_url}?{urlencode(params, quote_via=quote)}"
+
+
+def build_oauth_start_url(config: CanvaConfig, return_to: str = "") -> str:
+    """Return a start URL on the same origin as the configured callback.
+
+    The OAuth state cookie is host-only. Starting the browser flow from the
+    callback origin guarantees the cookie reaches the callback even when the
+    app is opened on a different hostname, such as localhost versus 127.0.0.1.
+    """
+    parsed = urlparse(config.redirect_uri)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return ""
+    callback_path = parsed.path.rstrip("/")
+    suffix = "/oauth/callback"
+    if not callback_path.endswith(suffix):
+        return ""
+    start_path = callback_path[: -len(suffix)] + "/oauth/start"
+    query = urlencode(
+        {"return_to": sanitize_return_to(return_to)},
+        quote_via=quote,
+    )
+    return urlunparse((parsed.scheme, parsed.netloc, start_path, "", query, ""))
 
 
 def sanitize_return_to(value: str | None, default: str = "/projects") -> str:

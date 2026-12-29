@@ -390,6 +390,7 @@ class CanvaOAuthStartRequest(StrictModel):
 
 class CanvaOAuthStartResponse(StrictModel):
     authorize_url: str = Field(max_length=2000)
+    start_url: str = Field(default="", max_length=2000)
 
 
 class CanvaDesignResponse(StrictModel):

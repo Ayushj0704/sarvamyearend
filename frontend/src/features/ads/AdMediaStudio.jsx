@@ -618,8 +618,10 @@ function AdMediaStudio({
       const result = await startCanvaConnect({
         returnTo: currentCanvaReturnTo(),
       })
-      const authorizeUrl = safeExternalUrl(result?.authorize_url)
-      if (!authorizeUrl) {
+      const targetUrl =
+        safeExternalUrl(result?.start_url) ||
+        safeExternalUrl(result?.authorize_url)
+      if (!targetUrl) {
         setCanvaNotice({
           tone: 'error',
           message: 'Canva did not return a sign-in link. Try again.',
@@ -627,7 +629,7 @@ function AdMediaStudio({
         return
       }
       if (typeof window !== 'undefined' && window.location) {
-        window.location.assign(authorizeUrl)
+        window.location.assign(targetUrl)
       }
     } catch (caught) {
       if (!mountedRef.current) return

@@ -30,6 +30,7 @@ from ..services.canva import (
     CanvaError,
     append_query,
     build_authorize_url,
+    build_oauth_start_url,
     generate_pkce_pair,
     generate_state,
     get_canva_config,
@@ -48,21 +49,38 @@ router = APIRouter(prefix="/api/canva", tags=["canva"])
 OAUTH_COOKIE = "autoad_canva_oauth"
 SESSION_COOKIE = "autoad_canva_session"
 COOKIE_PATH = "/api/canva"
-OAUTH_COOKIE_MAX_AGE = 600
+OAUTH_COOKIE_MAX_AGE = 900
 SESSION_COOKIE_MAX_AGE = 30 * 24 * 60 * 60
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
-def _cookie_secure(request: Request) -> bool:
-    override = os.getenv("CANVA_COOKIE_SECURE", "").strip().lower()
-    if override in ("1", "true", "yes", "on"):
-        return True
-    if override in ("0", "false", "no", "off"):
-        return False
+def _is_loopback_host(host: str) -> bool:
+    normalized = str(host or "").strip().lower().strip("[]")
+    return (
+        normalized in ("localhost", "127.0.0.1", "::1")
+        or normalized.endswith(".localhost")
+    )
+
+
+def _request_is_https(request: Request) -> bool:
     forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
     if forwarded:
         return forwarded == "https"
     return request.url.scheme == "https"
+
+
+def _cookie_secure(request: Request) -> bool:
+    https = _request_is_https(request)
+    override = os.getenv("CANVA_COOKIE_SECURE", "").strip().lower()
+    if override in ("0", "false", "no", "off"):
+        return False
+    if override in ("1", "true", "yes", "on"):
+        # Browsers reject Secure cookies on plain HTTP loopback, which breaks
+        # local Canva sign-in even when a deployment-oriented env flag is set.
+        if not https and _is_loopback_host(request.url.hostname or ""):
+            return False
+        return True
+    return https
 
 
 def _set_cookie(
@@ -301,8 +319,14 @@ def canva_oauth_start(
                 "Download for Canva still works."
             ),
         )
-    authorize_url, cookie = _oauth_start_values(config, body.return_to)
-    response = JSONResponse({"authorize_url": authorize_url})
+    return_to = sanitize_return_to(body.return_to)
+    authorize_url, cookie = _oauth_start_values(config, return_to)
+    response = JSONResponse(
+        {
+            "authorize_url": authorize_url,
+            "start_url": build_oauth_start_url(config, return_to),
+        }
+    )
     _set_cookie(response, request, OAUTH_COOKIE, cookie, OAUTH_COOKIE_MAX_AGE)
     return response
 

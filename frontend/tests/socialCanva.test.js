@@ -279,7 +279,10 @@ test('Canva API helpers call the expected routes and multipart shapes', async ()
       }
       if (url === '/api/canva/oauth/start') {
         return new Response(
-          JSON.stringify({ authorize_url: 'https://www.canva.com/api/oauth/authorize' }),
+          JSON.stringify({
+            authorize_url: 'https://www.canva.com/api/oauth/authorize',
+            start_url: 'https://app.example/api/canva/oauth/start?return_to=%2Fprojects',
+          }),
           { status: 200, headers: { 'content-type': 'application/json' } },
         )
       }
@@ -315,6 +318,7 @@ test('Canva API helpers call the expected routes and multipart shapes', async ()
 
     const connect = await startCanvaConnect({ returnTo: '/projects/p1/ads/a1' })
     assert.match(connect.authorize_url, /canva\.com/)
+    assert.match(connect.start_url, /\/api\/canva\/oauth\/start/)
     assert.equal(calls[1].url, '/api/canva/oauth/start')
     assert.equal(calls[1].options.method, 'POST')
     assert.deepEqual(JSON.parse(calls[1].options.body), {
