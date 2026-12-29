@@ -15,7 +15,6 @@ from pydantic import ValidationError
 from ..config import (
     MAX_CANVA_POSTER_BYTES,
     MAX_CANVA_VIDEO_BYTES,
-    MAX_PHOTO_BYTES,
 )
 from ..schemas import (
     CanvaDesignResponse,
@@ -36,7 +35,6 @@ from ..services.canva import (
     get_canva_config,
     sanitize_return_to,
 )
-from ..services.pptx_poster import build_layered_poster_pptx
 from ..services.secure_session import (
     SessionCipherError,
     decrypt_json,
@@ -53,7 +51,6 @@ COOKIE_PATH = "/api/canva"
 OAUTH_COOKIE_MAX_AGE = 600
 SESSION_COOKIE_MAX_AGE = 30 * 24 * 60 * 60
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
-ALLOWED_PHOTO_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp"}
 
 
 def _cookie_secure(request: Request) -> bool:
@@ -465,17 +462,9 @@ async def canva_import_poster(
             detail="The poster image was not a valid PNG. Try downloading it instead.",
         )
 
-    photo_bytes = b""
-    photo_valid = False
     if photo is not None:
         try:
-            photo_bytes = await photo.read(MAX_PHOTO_BYTES + 1)
-            content_type = (photo.content_type or "").split(";")[0].strip().lower()
-            if (
-                0 < len(photo_bytes) <= MAX_PHOTO_BYTES
-                and content_type in ALLOWED_PHOTO_TYPES
-            ):
-                photo_valid = True
+            await photo.read(1024)
         finally:
             await photo.close()
 
@@ -486,75 +475,32 @@ async def canva_import_poster(
         session, refreshed = _ensure_session(_load_session(request, config), config, client)
         access_token = str(session["access_token"])
         title = poster_spec.title or "AutoAd poster"
-        method = "layered_pptx"
-        fallback = False
-        message = "Opened as an editable layered poster in Canva."
-        design: dict[str, str] | None = None
-        asset_id = ""
-
-        if photo_valid:
-            try:
-                pptx_bytes = build_layered_poster_pptx(
-                    poster_spec.model_dump(), photo_bytes
-                )
-                design = client.import_design(
-                    access_token,
-                    pptx_bytes,
-                    title=title,
-                    mime_type=(
-                        "application/vnd.openxmlformats-officedocument."
-                        "presentationml.presentation"
-                    ),
-                )
-                _require_design_with_edit_url(design)
-            except CanvaError as exc:
-                if exc.status_code == 401:
-                    return _error_response(
-                        exc,
-                        request,
-                        config,
-                        session=session,
-                        refreshed=refreshed,
-                    )
-                logger.info("Layered poster import failed, using PNG fallback: %s", exc.code)
-                design = None
-            except Exception:
-                logger.exception("Could not build layered poster PPTX")
-                design = None
-
-        if design is None:
-            method = "png"
-            fallback = bool(photo_valid)
-            message = (
-                "Opened as an image-layer poster in Canva. Editable text layers "
-                "were unavailable, so the PNG fallback was used."
-                if fallback
-                else "Opened your poster PNG in Canva."
-            )
-            asset = client.upload_asset(
-                access_token,
-                png_bytes,
-                name=f"{title} poster.png",
-            )
-            asset_id = str(asset.get("id") or "")
-            design = client.create_design_from_asset(
-                access_token,
-                asset_id=asset_id,
-                title=title,
-                width=1080,
-                height=1080,
-            )
-            _require_design_with_edit_url(design)
-
+        asset = client.upload_asset(
+            access_token,
+            png_bytes,
+            name=f"{title} poster.png",
+        )
+        asset_id = str(asset.get("id") or "")
+        design = client.create_design_from_asset(
+            access_token,
+            asset_id=asset_id,
+            title=title,
+            width=1080,
+            height=1080,
+        )
+        _require_design_with_edit_url(design)
         payload = CanvaDesignResponse(
-            method=method,
+            method="png",
             design_id=design.get("id", ""),
             title=design.get("title", "") or title,
             edit_url=design.get("edit_url", ""),
             view_url=design.get("view_url", ""),
             asset_id=asset_id,
-            fallback=fallback,
-            message=message,
+            fallback=False,
+            message=(
+                "Opened your AI poster in Canva as an image layer. "
+                "Use Canva tools to add or edit text, then export from Canva."
+            ),
         )
         return _json_response(
             payload.model_dump(),

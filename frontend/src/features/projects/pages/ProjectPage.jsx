@@ -6,7 +6,7 @@ import {
   duplicateSavedAd,
   listSavedAds,
 } from '../operations.js'
-import { getLanguageLabel, getToneLabel } from '../model.js'
+import { getLanguageLabel, getToneLabel, socialInsightSourceLabel } from '../model.js'
 import { deleteAdMedia } from '../../ads/mediaStore.js'
 import { removeFinalPost } from '../../ads/postStore.js'
 
@@ -71,6 +71,18 @@ function ProjectPage({ project, store, onSaveStore }) {
   const savedAds = listSavedAds(project)
   const [notice, setNotice] = useState(null)
   const [deleteTargetId, setDeleteTargetId] = useState(null)
+  const socialInsights = Array.isArray(profile.socialInsights)
+    ? profile.socialInsights.filter((item) => item && (item.summary || item.handle))
+    : []
+  const socialLinks = Object.entries(profile.socialLinks ?? {}).filter(
+    ([, value]) => typeof value === 'string' && value.trim(),
+  )
+  const hasContext = Boolean(
+    profile.productLink ||
+      profile.productInsights ||
+      socialInsights.length ||
+      socialLinks.length,
+  )
 
   function operationErrorMessage(error, fallback) {
     if (error?.name === 'ProjectNotFoundError') {
@@ -141,79 +153,162 @@ function ProjectPage({ project, store, onSaveStore }) {
         All projects
       </AppLink>
 
-      <header className="mt-5 flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <p className="ui-kicker">Project profile</p>
-          <div className="mt-3 flex items-center gap-3.5">
-            <span className="ui-avatar" aria-hidden="true">
-              {projectInitials(profile.businessName)}
-            </span>
-            <h1 className="text-3xl font-semibold tracking-tight break-words text-ink sm:text-4xl">
-              {profile.businessName}
-            </h1>
+      <header className="ui-editorial-hero ui-card-accent mt-5 p-6 sm:p-8 lg:p-10">
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0">
+            <p className="ui-kicker">Project profile</p>
+            <div className="mt-4 flex items-start gap-4">
+              <span className="ui-avatar ui-avatar-lg" aria-hidden="true">
+                {projectInitials(profile.businessName)}
+              </span>
+              <h1 className="min-w-0 font-editorial text-[clamp(2.8rem,6vw,5.2rem)] leading-[0.88] tracking-[-0.035em] break-words text-ink">
+                {profile.businessName}
+              </h1>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              {updated ? (
+                <span className="text-sm font-medium text-ink-soft">
+                  Updated {updated}
+                </span>
+              ) : null}
+              <span className="ui-tag ui-tag-solid">
+                {savedAds.length} saved {savedAds.length === 1 ? 'ad' : 'ads'}
+              </span>
+              <span className="ui-tag">{getLanguageLabel(profile.language)}</span>
+              <span className="ui-tag">{getToneLabel(profile.tone)}</span>
+            </div>
+            <p className="mt-4 max-w-2xl text-sm leading-relaxed text-ink-soft">
+              This saved profile grounds every idea, ad and AI poster. The app
+              interface stays in English; ad language applies to generated ads
+              only.
+            </p>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            {updated ? (
-              <span className="text-sm text-ink-soft/80">Updated {updated}</span>
-            ) : null}
-            <span className="ui-tag ui-tag-solid">
-              {savedAds.length} saved {savedAds.length === 1 ? 'ad' : 'ads'}
-            </span>
-            <span className="ui-tag">{getLanguageLabel(profile.language)}</span>
+          <div className="flex shrink-0 flex-wrap gap-3">
+            <AppLink
+              to={`/projects/${encodeURIComponent(project.id)}/ads/new`}
+              className="ui-primary inline-flex min-h-12 items-center justify-center rounded-full px-6 py-3 text-base font-semibold"
+            >
+              New ad
+            </AppLink>
+            <AppLink
+              to={`/projects/${encodeURIComponent(project.id)}/edit`}
+              className="ui-secondary inline-flex min-h-12 items-center justify-center rounded-full border border-ink/15 bg-white px-6 py-3 text-base font-semibold"
+            >
+              Edit profile
+            </AppLink>
           </div>
-        </div>
-        <div className="flex shrink-0 flex-wrap gap-3 self-start">
-          <AppLink
-            to={`/projects/${encodeURIComponent(project.id)}/ads/new`}
-            className="ui-primary inline-flex min-h-12 items-center justify-center rounded-full px-6 py-3 text-base font-semibold"
-          >
-            New ad
-          </AppLink>
-          <AppLink
-            to={`/projects/${encodeURIComponent(project.id)}/edit`}
-            className="ui-secondary inline-flex min-h-12 items-center justify-center rounded-full border border-ink/15 bg-white px-6 py-3 text-base font-semibold"
-          >
-            Edit profile
-          </AppLink>
         </div>
       </header>
 
-      <div className="mt-8 grid gap-4">
-        <ProfileCard title="What you sell">
-          <p className="whitespace-pre-line text-base leading-relaxed text-ink">
-            {profile.products}
-          </p>
-        </ProfileCard>
-
-        <div className="grid gap-4 sm:grid-cols-2">
-          <ProfileCard title="Prices">
-            {profile.prices ? (
-              <p className="whitespace-pre-line text-base leading-relaxed text-ink">
-                {profile.prices}
-              </p>
-            ) : (
-              <p className="text-base leading-relaxed text-ink-soft">
-                Not added. Your ads won&apos;t mention prices.
-              </p>
-            )}
+      <div className="mt-6 grid items-start gap-5 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
+        <div className="grid gap-5">
+          <ProfileCard title="What you sell">
+            <p className="whitespace-pre-line text-lg leading-relaxed text-ink">
+              {profile.products}
+            </p>
           </ProfileCard>
 
-          <ProfileCard title="Ad defaults">
-            <dl className="space-y-3 text-base">
-              <div className="flex items-baseline justify-between gap-4">
-                <dt className="text-ink-soft">Tone</dt>
-                <dd className="text-right font-medium text-ink">
-                  {getToneLabel(profile.tone)}
-                </dd>
+          <div className="grid gap-5 sm:grid-cols-2">
+            <ProfileCard title="Prices">
+              {profile.prices ? (
+                <p className="whitespace-pre-line text-base leading-relaxed text-ink">
+                  {profile.prices}
+                </p>
+              ) : (
+                <p className="text-base leading-relaxed text-ink-soft">
+                  Not added. Your ads won&apos;t mention prices.
+                </p>
+              )}
+            </ProfileCard>
+
+            <ProfileCard title="Ad defaults">
+              <dl className="space-y-3 text-base">
+                <div className="flex items-baseline justify-between gap-4">
+                  <dt className="text-ink-soft">Tone</dt>
+                  <dd className="text-right font-medium text-ink">
+                    {getToneLabel(profile.tone)}
+                  </dd>
+                </div>
+                <div className="flex items-baseline justify-between gap-4">
+                  <dt className="text-ink-soft">Language</dt>
+                  <dd className="text-right font-medium text-ink">
+                    {getLanguageLabel(profile.language)}
+                  </dd>
+                </div>
+              </dl>
+            </ProfileCard>
+          </div>
+
+          {hasContext ? (
+            <ProfileCard title="Product and social context">
+              <div className="grid gap-5 sm:grid-cols-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-ink">Product page</p>
+                  {profile.productInsights ? (
+                    <p className="mt-1.5 whitespace-pre-line break-words text-sm leading-relaxed text-ink-soft">
+                      {profile.productInsights}
+                    </p>
+                  ) : null}
+                  {profile.productLink ? (
+                    <p className="mt-2 break-all text-sm leading-relaxed text-cobalt">
+                      {profile.productLink}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-ink">Public social context</p>
+                  {socialInsights.length ? (
+                    <ul className="mt-2 grid gap-2.5">
+                      {socialInsights.map((insight, index) => (
+                        <li
+                          key={`${insight.platform || 'social'}-${insight.handle || index}`}
+                          className="rounded-xl border border-ink/10 bg-paper-light/70 p-3 text-sm leading-relaxed text-ink-soft"
+                        >
+                          <span className="block font-semibold text-ink">
+                            {insight.platform || 'social'}
+                            {insight.handle ? ` · ${insight.handle}` : ''}
+                          </span>
+                          {insight.summary ? (
+                            <span className="mt-1 block break-words">{insight.summary}</span>
+                          ) : null}
+                          {insight.source ? (
+                            <span className="mt-1 block text-ink-soft/75">
+                              Source: {socialInsightSourceLabel(insight)}
+                            </span>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {socialLinks.length ? (
+                    <div className="mt-3 grid gap-1.5">
+                      {socialLinks.map(([key, value]) => (
+                        <p
+                          key={key}
+                          className="text-sm leading-relaxed break-all text-cobalt"
+                        >
+                          <span className="font-semibold text-ink-soft">
+                            {key}:{' '}
+                          </span>
+                          {value}
+                        </p>
+                      ))}
+                    </div>
+                  ) : null}
+                  {!socialInsights.length && !socialLinks.length ? (
+                    <p className="mt-1.5 text-sm leading-relaxed text-ink-soft">
+                      No public social context added yet.
+                    </p>
+                  ) : null}
+                </div>
               </div>
-              <div className="flex items-baseline justify-between gap-4">
-                <dt className="text-ink-soft">Language</dt>
-                <dd className="text-right font-medium text-ink">
-                  {getLanguageLabel(profile.language)}
-                </dd>
-              </div>
-            </dl>
-          </ProfileCard>
+              <p className="mt-4 text-sm leading-relaxed text-ink-soft/80">
+                Links and public social context are optional. Product context
+                can be read with Treg for AI poster prompts; ad copy and
+                voiceover stay on Sarvam.
+              </p>
+            </ProfileCard>
+          ) : null}
         </div>
 
         <ProfileCard title="Ad history">
@@ -245,15 +340,15 @@ function ProjectPage({ project, store, onSaveStore }) {
                     key={ad.id}
                     className="rounded-2xl border border-ink/12 bg-paper-light/60 p-4"
                   >
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                    <div className="flex flex-col gap-4">
                       <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-ink-soft">
+                        <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-ink-soft">
                           {date ? <span>Saved {date}</span> : null}
                           <span className="ui-tag">
                             {getLanguageLabel(ad.language)}
                           </span>
                         </div>
-                        <h3 className="mt-2 text-base leading-snug font-semibold break-words text-ink">
+                        <h3 className="mt-2 font-editorial text-2xl leading-[0.98] tracking-[-0.02em] break-words text-ink">
                           <AppLink
                             to={adPath}
                             className="ui-quiet-link rounded-sm underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
@@ -273,7 +368,7 @@ function ProjectPage({ project, store, onSaveStore }) {
                         ) : null}
                       </div>
 
-                      <div className="flex shrink-0 flex-wrap gap-2 sm:justify-end">
+                      <div className="flex flex-wrap gap-2">
                         <AppLink to={adPath} className={ROW_PRIMARY_BUTTON}>
                           Open
                         </AppLink>

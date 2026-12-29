@@ -4,6 +4,7 @@ import Notice from '../../components/Notice.jsx'
 import Spinner from '../../components/Spinner.jsx'
 import { ApiError } from '../../lib/api.js'
 import { requestLinkPreview, requestSocialPreview } from '../ads/api.js'
+import { requestLinkContext } from '../ads/aiStudioApi.js'
 import {
   LANGUAGES,
   PROFILE_LIMITS,
@@ -74,6 +75,7 @@ function ProjectForm({
   const [errors, setErrors] = useState({})
   const [linkStatus, setLinkStatus] = useState(null)
   const [isReadingLink, setIsReadingLink] = useState(false)
+  const [isReadingTreg, setIsReadingTreg] = useState(false)
   const [socialBusy, setSocialBusy] = useState('')
   const [socialFeedback, setSocialFeedback] = useState({})
 
@@ -318,6 +320,64 @@ function ProjectForm({
     }
   }
 
+  async function handleReadLinkWithTreg() {
+    const url = (values.productLink ?? '').trim()
+    if (!url) {
+      setErrors((current) => ({
+        ...current,
+        productLink: 'Paste a product or store page link first.',
+      }))
+      return
+    }
+    if (!/^https?:\/\//i.test(url)) {
+      setErrors((current) => ({
+        ...current,
+        productLink: 'Start the link with http:// or https://.',
+      }))
+      return
+    }
+    setIsReadingTreg(true)
+    setLinkStatus(null)
+    try {
+      const context = await requestLinkContext({ url })
+      const lines = [context?.title, context?.description, context?.context_text]
+        .map((value) => (typeof value === 'string' ? value.trim() : ''))
+        .filter(Boolean)
+      const found = lines.join('\n').slice(0, PROFILE_LIMITS.productInsights)
+      if (!found) {
+        setLinkStatus({
+          tone: 'error',
+          message:
+            'Treg could not find readable product context. Type details manually below.',
+        })
+        return
+      }
+      setValues((current) => ({ ...current, productInsights: found }))
+      setErrors((current) => {
+        const next = { ...current }
+        delete next.productInsights
+        delete next.productLink
+        return next
+      })
+      setLinkStatus({
+        tone: 'success',
+        message:
+          context?.message ||
+          'Product context read with Treg. Review before generating.',
+      })
+    } catch (error) {
+      setLinkStatus({
+        tone: 'error',
+        message:
+          error instanceof ApiError
+            ? error.message
+            : 'Could not read that link with Treg. You can type product details manually.',
+      })
+    } finally {
+      setIsReadingTreg(false)
+    }
+  }
+
   function handleSubmit(event) {
     event.preventDefault()
     const check = validateProfile(values)
@@ -465,16 +525,27 @@ function ProjectForm({
             <button
               type="button"
               onClick={handleReadLink}
-              disabled={isReadingLink}
+              disabled={isReadingLink || isReadingTreg}
               className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-full border border-ink/15 bg-white px-5 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-paper-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-wait disabled:opacity-60"
             >
               {isReadingLink ? <Spinner className="h-4 w-4" /> : null}
               {isReadingLink ? 'Reading page' : 'Read page details'}
             </button>
+            <button
+              type="button"
+              onClick={handleReadLinkWithTreg}
+              disabled={isReadingLink || isReadingTreg}
+              className="inline-flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-full border border-ink/15 bg-[#f8e4af] px-5 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-[#f4d991] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-wait disabled:opacity-60"
+              title="Reads public product page context with Treg for AI poster prompts."
+            >
+              {isReadingTreg ? <Spinner className="h-4 w-4" /> : null}
+              {isReadingTreg ? 'Reading with Treg' : 'Read with Treg'}
+            </button>
           </div>
           <p id={helpId('productLink')} className="mt-1 text-sm text-ink-soft">
             Only public pages on standard web ports. Private and local
-            addresses are blocked.
+            addresses are blocked. Treg reads product page context for poster
+            generation only; copy and voice still run through Sarvam.
           </p>
           <FieldError id={errorId('productLink')}>{errors.productLink}</FieldError>
         </div>
@@ -537,7 +608,7 @@ function ProjectForm({
               <div key={key}>
                 <label
                   htmlFor={fieldId(`social-${key}`)}
-                  className="block text-xs font-semibold text-ink-soft"
+                  className="block text-sm font-semibold text-ink-soft"
                 >
                   {label}
                 </label>
@@ -605,7 +676,7 @@ function ProjectForm({
                     <div>
                       <label
                         htmlFor={fieldId(`social-insight-${key}-url`)}
-                        className="block text-xs font-semibold text-ink-soft"
+                        className="block text-sm font-semibold text-ink-soft"
                       >
                         {label} profile link (optional)
                       </label>
@@ -629,7 +700,7 @@ function ProjectForm({
                     <div>
                       <label
                         htmlFor={fieldId(`social-insight-${key}-handle`)}
-                        className="block text-xs font-semibold text-ink-soft"
+                        className="block text-sm font-semibold text-ink-soft"
                       >
                         Handle (optional)
                       </label>
@@ -653,7 +724,7 @@ function ProjectForm({
                   <div className="mt-3">
                     <label
                       htmlFor={fieldId(`social-insight-${key}-summary`)}
-                      className="block text-xs font-semibold text-ink-soft"
+                      className="block text-sm font-semibold text-ink-soft"
                     >
                       {label} notes for ads
                     </label>
@@ -675,7 +746,7 @@ function ProjectForm({
                   </div>
                   {hasContent ? (
                     <p
-                      className="mt-2 text-xs leading-relaxed text-ink-soft"
+                      className="mt-2 text-sm leading-relaxed text-ink-soft"
                       data-testid={`social-insight-status-${key}`}
                     >
                       {socialInsightSourceLabel(insight)}
@@ -693,7 +764,7 @@ function ProjectForm({
                       type="button"
                       onClick={() => handleSaveSocialInsight(key)}
                       disabled={Boolean(socialBusy)}
-                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-ink/15 bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-paper-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-wait disabled:opacity-60"
+                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-ink/15 bg-white px-4 py-2 text-sm font-semibold text-ink transition-colors hover:bg-paper-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-wait disabled:opacity-60"
                     >
                       {busy ? <Spinner className="h-4 w-4" /> : null}
                       {busy
@@ -707,7 +778,7 @@ function ProjectForm({
                         type="button"
                         onClick={() => handleClearSocialInsight(key)}
                         disabled={Boolean(socialBusy)}
-                        className="ui-quiet-link rounded-lg text-xs font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50"
+                        className="ui-quiet-link rounded-lg text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         Clear
                       </button>
@@ -795,7 +866,7 @@ function ProjectForm({
           </select>
           <FieldError id={errorId('language')}>{errors.language}</FieldError>
           {errors.language ? null : values.language === 'mai' || !supportsVoiceover(values.language) ? (
-            <p className="mt-2 rounded-xl bg-mint/25 px-3 py-2 text-xs leading-relaxed text-ink-soft">
+            <p className="mt-2 rounded-xl bg-mint/25 px-3 py-2 text-sm leading-relaxed text-ink-soft">
               Maithili works for ad text and voice input. Generated voiceover
               audio is not available yet because Sarvam Bulbul does not support
               Maithili speech synthesis.

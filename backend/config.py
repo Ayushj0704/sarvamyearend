@@ -51,6 +51,46 @@ VIDEO_FPS = 25
 FFMPEG_BIN = os.getenv("FFMPEG_BIN", "ffmpeg")
 FFPROBE_BIN = os.getenv("FFPROBE_BIN", "ffprobe")
 
+# Treg is the single provider for hosted AI image generation and optional
+# product-page context. Sarvam remains the only provider for ad copy and voice.
+TREG_API_BASE = os.getenv("TREG_API_BASE", "https://treg.to").rstrip("/")
+TREG_IMAGE_MODEL = os.getenv(
+    "TREG_IMAGE_MODEL", "reapi.image-gen.gemini-3-pro-image"
+)
+TREG_IMAGE_RETRY_MODEL = os.getenv(
+    "TREG_IMAGE_RETRY_MODEL", "replicate.image-gen.nano-banana-2-1"
+)
+TREG_IMAGE_RETRY_ALT_MODEL = os.getenv(
+    "TREG_IMAGE_RETRY_ALT_MODEL", "replicate.image-gen.flux-schnell"
+)
+TREG_CONTEXT_MODEL = os.getenv("TREG_CONTEXT_MODEL", "treg.web.extract")
+TREG_ROUTE_MAX_COST_USD = os.getenv("TREG_ROUTE_MAX_COST_USD", "0.05")
+TREG_POLL_TIMEOUT_SECONDS = int(os.getenv("TREG_POLL_TIMEOUT_SECONDS", "120"))
+TREG_POLL_INTERVAL_SECONDS = float(os.getenv("TREG_POLL_INTERVAL_SECONDS", "3"))
+
+# Supabase private media storage and workspace persistence.
+SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
+SUPABASE_MEDIA_BUCKET = os.getenv("SUPABASE_MEDIA_BUCKET", "autoad-media")
+SUPABASE_SIGNED_URL_TTL_SECONDS = int(
+    os.getenv("SUPABASE_SIGNED_URL_TTL_SECONDS", "3600")
+)
+DATABASE_URL = os.getenv("DATABASE_URL", "")
+APP_SESSION_SECRET = os.getenv("APP_SESSION_SECRET", "")
+WORKSPACE_COOKIE = "autoad_workspace"
+WORKSPACE_COOKIE_MAX_AGE = 365 * 24 * 60 * 60
+MAX_AI_POSTER_BYTES = 16 * 1024 * 1024
+MAX_BETA_VIDEO_FRAMES = 2
+
+
+def get_treg_token() -> str | None:
+    """Return the backend-only Treg token without exposing it elsewhere."""
+    return os.getenv("TREG_TOKEN") or None
+
+
+def get_supabase_secret_key() -> str | None:
+    """Return the backend-only Supabase server key."""
+    return os.getenv("SUPABASE_SECRET_KEY") or None
+
 SARVAM_MODEL = "sarvam-105b"
 SAARAS_MODEL = "saaras:v4"
 BULBUL_MODEL = "bulbul:v4-flash"

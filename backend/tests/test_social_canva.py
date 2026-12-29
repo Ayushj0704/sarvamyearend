@@ -582,39 +582,42 @@ class CanvaPosterAndPptxTests(unittest.TestCase):
             self.assertIn("Handmade soy candles in glass jars", texts)
             self.assertIn("Explore the gift set", texts)
 
-    def test_poster_uses_layered_pptx_import_first(self):
+    def test_poster_always_uploads_ai_png_as_image_layer(self):
         fake_client = MagicMock()
-        fake_client.import_design.return_value = {
-            "id": "design-pptx",
+        fake_client.upload_asset.return_value = {"id": "asset-ai-png"}
+        fake_client.create_design_from_asset.return_value = {
+            "id": "design-ai-poster",
             "title": "Meera Candles poster",
-            "edit_url": "https://www.canva.com/design/design-pptx/edit",
-            "view_url": "https://www.canva.com/design/design-pptx/view",
+            "edit_url": "https://www.canva.com/design/design-ai-poster/edit",
+            "view_url": "https://www.canva.com/design/design-ai-poster/view",
         }
         response = self._post_poster(fake_client)
         self.assertEqual(response.status_code, 200, response.text)
         data = response.json()
-        self.assertEqual(data["method"], "layered_pptx")
+        self.assertEqual(data["method"], "png")
         self.assertFalse(data["fallback"])
-        self.assertEqual(data["edit_url"], "https://www.canva.com/design/design-pptx/edit")
-        fake_client.import_design.assert_called_once()
-        args = fake_client.import_design.call_args.args
-        kwargs = fake_client.import_design.call_args.kwargs
-        access_token, pptx_bytes = args
-        self.assertEqual(access_token, "access-token-secret")
-        self.assertTrue(pptx_bytes.startswith(b"PK"))
         self.assertEqual(
-            kwargs["mime_type"],
-            "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            data["edit_url"],
+            "https://www.canva.com/design/design-ai-poster/edit",
         )
-        partial = Presentation(io.BytesIO(pptx_bytes))
-        texts = [
-            shape.text_frame.text
-            for shape in partial.slides[0].shapes
-            if getattr(shape, "has_text_frame", False)
-        ]
-        self.assertIn("Light up the year", texts)
-        self.assertIn("Handmade soy candles in glass jars", texts)
-        fake_client.upload_asset.assert_not_called()
+        self.assertIn("AI poster", data["message"])
+        self.assertIn("Canva tools", data["message"])
+        fake_client.import_design.assert_not_called()
+        fake_client.upload_asset.assert_called_once()
+        upload_args = fake_client.upload_asset.call_args.args
+        self.assertEqual(upload_args[0], "access-token-secret")
+        self.assertEqual(upload_args[1], PNG_BYTES)
+        self.assertEqual(
+            fake_client.upload_asset.call_args.kwargs["name"],
+            "Meera Candles poster poster.png",
+        )
+        fake_client.create_design_from_asset.assert_called_once_with(
+            "access-token-secret",
+            asset_id="asset-ai-png",
+            title="Meera Candles poster",
+            width=1080,
+            height=1080,
+        )
 
     def test_poster_without_photo_uses_png_asset_design(self):
         fake_client = MagicMock()
@@ -641,11 +644,8 @@ class CanvaPosterAndPptxTests(unittest.TestCase):
             height=1080,
         )
 
-    def test_poster_falls_back_to_png_when_pptx_import_fails(self):
+    def test_poster_never_builds_legacy_pptx_and_ignores_photo_field(self):
         fake_client = MagicMock()
-        fake_client.import_design.side_effect = CanvaError(
-            "Import failed", status_code=422, code="import_failed"
-        )
         fake_client.upload_asset.return_value = {"id": "png-asset"}
         fake_client.create_design_from_asset.return_value = {
             "id": "design-png",
@@ -653,13 +653,38 @@ class CanvaPosterAndPptxTests(unittest.TestCase):
             "edit_url": "https://www.canva.com/design/design-png/edit",
             "view_url": "",
         }
-        response = self._post_poster(fake_client)
+        with patch.dict(os.environ, canva_env(), clear=False):
+            client = TestClient(app, base_url="http://testserver")
+            config = get_canva_config()
+            _set_session_cookie(client, config)
+            with patch.object(canva_api, "CanvaClient", return_value=fake_client):
+                response = client.post(
+                    "/api/canva/import/poster",
+                    data={
+                        "spec": json.dumps(
+                            {
+                                "title": "Meera Candles poster",
+                                "layout": "frame",
+                                "palette": "amber",
+                                "language": "en",
+                                "business_name": "Meera Candles",
+                                "occasion": "New Year gifting",
+                                "headline": "Light up the year",
+                            }
+                        )
+                    },
+                    files={
+                        "png": ("poster.png", PNG_BYTES, "image/png"),
+                        "photo": ("legacy-photo.png", PNG_BYTES, "image/png"),
+                    },
+                )
         self.assertEqual(response.status_code, 200, response.text)
         data = response.json()
         self.assertEqual(data["method"], "png")
-        self.assertTrue(data["fallback"])
-        self.assertIn("fallback", data["message"])
+        self.assertFalse(data["fallback"])
+        fake_client.import_design.assert_not_called()
         fake_client.upload_asset.assert_called_once()
+        self.assertEqual(fake_client.upload_asset.call_args.args[1], PNG_BYTES)
         fake_client.create_design_from_asset.assert_called_once()
 
     def test_poster_rejects_invalid_png_and_requires_connection(self):

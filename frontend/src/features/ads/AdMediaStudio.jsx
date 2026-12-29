@@ -8,7 +8,14 @@ import {
   downloadBlob,
   shareOrDownload,
 } from '../../lib/share.js'
-import { requestVideoAd } from './api.js'
+import {
+  base64ToBlob,
+  buildAiPosterBody,
+  buildLocalPosterPrompt,
+  requestAiPoster,
+  requestAiStatus,
+  requestBetaVideo,
+} from './aiStudioApi.js'
 import {
   buildCanvaPosterSpec,
   buildCanvaVideoSpec,
@@ -18,17 +25,7 @@ import {
   requestCanvaVideoImport,
   startCanvaConnect,
 } from './canvaApi.js'
-import {
-  IMAGE_AD_TEMPLATES,
-  canvasToBlob,
-  drawImageAd,
-  drawVideoOverlay,
-  imageAdFilename,
-  optimizePhotoForUpload,
-  validatePhotoFile,
-  videoAdFilename,
-  waitForFonts,
-} from './media.js'
+import { imageAdFilename, videoAdFilename } from './media.js'
 import {
   MEDIA_KINDS,
   deleteStoredMedia,
@@ -53,9 +50,6 @@ const PRIMARY_BUTTON =
 
 const SECONDARY_BUTTON =
   'ui-secondary inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-ink/15 bg-white px-5 py-2.5 text-sm font-semibold text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50'
-
-const TEXT_BUTTON =
-  'ui-quiet-link rounded-lg text-sm font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50'
 
 const INPUT_CLASS =
   'ui-input w-full rounded-xl border border-ink/15 bg-white px-3.5 py-3 text-base leading-relaxed text-ink shadow-sm transition-colors placeholder:text-ink-soft/60 focus:border-cobalt focus:ring-2 focus:ring-cobalt/15 focus:outline-none disabled:bg-paper-deep/60 disabled:text-ink-soft/80'
@@ -123,15 +117,6 @@ function revokeTempUrl(url) {
   } catch {
     // The temporary URL is already gone.
   }
-}
-
-function loadImageElement(url) {
-  return new Promise((resolve) => {
-    const image = new Image()
-    image.onload = () => resolve(image)
-    image.onerror = () => resolve(null)
-    image.src = url
-  })
 }
 
 function safeExternalUrl(value) {
@@ -234,6 +219,25 @@ function scrollToCompletePost() {
   })
 }
 
+function createIdempotencyKey() {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.randomUUID) {
+      return `poster-${crypto.randomUUID()}`
+    }
+  } catch {
+    // Fall back to a timestamp key below.
+  }
+  return `poster-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+function modelShortName(route) {
+  if (!route) return 'Treg image model'
+  if (route.includes('gemini-3-pro-image')) return 'Gemini 3 Pro Image via Treg'
+  if (route.includes('nano-banana')) return 'Nano Banana 2 via Treg'
+  if (route.includes('flux-schnell')) return 'FLUX Schnell via Treg'
+  return route
+}
+
 function AdMediaStudio({
   projectId,
   ad,
@@ -241,33 +245,33 @@ function AdMediaStudio({
   voiceoverBlob,
   disabled = false,
 }) {
-  const [photo, setPhoto] = useState(null)
-  const [photoError, setPhotoError] = useState('')
-  const [photoBusy, setPhotoBusy] = useState(false)
-  const [storageNotice, setStorageNotice] = useState('')
+  const [aiStatus, setAiStatus] = useState(null)
+  const [statusLoading, setStatusLoading] = useState(true)
+  const [statusError, setStatusError] = useState('')
+
+  const [poster, setPoster] = useState({
+    blob: null,
+    url: '',
+    restored: false,
+  })
+  const [posterMeta, setPosterMeta] = useState({
+    prompt: '',
+    route: '',
+    callId: '',
+    costMicro: 0,
+    mediaPath: '',
+    storage: '',
+    message: '',
+  })
+  const [posterBusy, setPosterBusy] = useState(false)
+  const [posterActionBusy, setPosterActionBusy] = useState('')
+  const [posterNotice, setPosterNotice] = useState(null)
+  const [posterFailure, setPosterFailure] = useState(null)
+  const [promptNotice, setPromptNotice] = useState(null)
   const [restoringMedia, setRestoringMedia] = useState(Boolean(projectId))
-  const suggestedLayout = ad?.creativeDirection?.posterLayout
-  const suggestedTemplateId = IMAGE_AD_TEMPLATES.some(
-    (item) => item.id === suggestedLayout,
-  )
-    ? suggestedLayout
-    : null
-  const [templateState, setTemplateState] = useState(() => ({
-    id: suggestedTemplateId || IMAGE_AD_TEMPLATES[0].id,
-    suggested: suggestedTemplateId,
-  }))
-  if (templateState.suggested !== suggestedTemplateId) {
-    setTemplateState((current) => ({
-      id: suggestedTemplateId || current.id,
-      suggested: suggestedTemplateId,
-    }))
-  }
-  const templateId = templateState.id
-  const [imageReady, setImageReady] = useState(false)
-  const [imageError, setImageError] = useState('')
-  const [imageBusy, setImageBusy] = useState(false)
-  const [imageNotice, setImageNotice] = useState(null)
-  const [audioChoice, setAudioChoice] = useState({ blob: null, include: false })
+  const [storageNotice, setStorageNotice] = useState('')
+
+  const [includeVoiceover, setIncludeVoiceover] = useState(true)
   const [video, setVideo] = useState({
     status: 'idle',
     url: '',
@@ -277,14 +281,16 @@ function AdMediaStudio({
     includedVoiceover: false,
   })
   const [videoBusy, setVideoBusy] = useState(false)
+  const [videoActionBusy, setVideoActionBusy] = useState('')
   const [videoNotice, setVideoNotice] = useState(null)
+
   const [canvaStatus, setCanvaStatus] = useState({
     loading: true,
     configured: false,
     connected: false,
     expired: false,
     videoTemplateConfigured: false,
-    message: 'Checking Canva connection...',
+    message: '',
   })
   const [canvaActionBusy, setCanvaActionBusy] = useState('')
   const [canvaNotice, setCanvaNotice] = useState(readCanvaCallbackNotice)
@@ -293,27 +299,20 @@ function AdMediaStudio({
     getSocialHandles(projectId),
   )
   const [postCaption, setPostCaption] = useState(() => defaultPostCaption(ad))
-  const postCaptionRef = useRef(defaultPostCaption(ad))
   const [finalizedPost, setFinalizedPost] = useState(null)
-  const finalizedPostRef = useRef(null)
-  const [finalImageBlob, setFinalImageBlob] = useState(null)
-  const [finalImageUrl, setFinalImageUrl] = useState('')
   const [postNotice, setPostNotice] = useState(null)
   const [postBusy, setPostBusy] = useState(false)
 
   const mountedRef = useRef(true)
-  const fileInputRef = useRef(null)
-  const imageCanvasRef = useRef(null)
-  const photoUrlRef = useRef('')
+  const posterUrlRef = useRef('')
   const videoUrlRef = useRef('')
-  const finalImageUrlRef = useRef('')
-  const photoLoadTokenRef = useRef(0)
+  const posterAbortRef = useRef(null)
   const videoAbortRef = useRef(null)
-  const initialAdUpdatedAtRef = useRef(ad?.updatedAt)
-  const previousAdVersionRef = useRef(ad?.updatedAt)
+  const postCaptionRef = useRef(defaultPostCaption(ad))
+  const finalizedPostRef = useRef(null)
   const previousVoiceoverRef = useRef(voiceoverBlob)
 
-  const imageFilename = imageAdFilename(ad, templateId)
+  const imageFilename = imageAdFilename(ad, 'poster')
   const videoFilename = videoAdFilename(ad)
   const canvaReady = Boolean(
     !canvaStatus.loading &&
@@ -321,42 +320,46 @@ function AdMediaStudio({
       canvaStatus.connected &&
       !canvaStatus.expired,
   )
-  const canvaButtonLabel = canvaReady ? 'Open in Canva' : 'Download for Canva'
-  const imageCanvaHelp = canvaReady
-    ? 'Opens this poster in Canva as an editable layered design when possible and copies your caption. If Canva cannot finish, the PNG is downloaded as a fallback.'
+  const posterCanvaLabel = canvaReady ? 'Open in Canva' : 'Download for Canva'
+  const videoCanvaLabel = canvaReady
+    ? 'Open video in Canva'
+    : 'Download video for Canva'
+  const posterCanvaHelp = canvaReady
+    ? 'Opens your AI poster in Canva as an image layer and copies your caption. Editable text uses Canva tools. If Canva cannot finish, the PNG is downloaded as a fallback.'
     : canvaStatus.configured
-      ? 'Downloads the PNG and copies your caption. Connect Canva to open editable posters directly; you can still upload the downloaded file in Canva.'
-      : 'Downloads the PNG and copies your caption. Canva does not currently receive AutoAd designs as editable canvases without Canva Connect API credentials; upload the downloaded file in Canva to edit it.'
+      ? 'Downloads the PNG and copies your caption. Connect Canva with the official sign-in button to open your design directly.'
+      : 'Downloads the PNG and copies your caption. Direct Canva import needs Canva Connect credentials on the server; you can still upload the downloaded PNG in Canva.'
   const videoCanvaHelp = canvaReady
     ? canvaStatus.videoTemplateConfigured
-      ? 'Uploads the MP4 to Canva and opens your configured Brand Template with editable text fields. Copies your caption. If Canva cannot finish, the MP4 is downloaded as a fallback.'
-      : 'Uploads the MP4 to Canva projects and copies your caption. Editable video text needs a configured Canva Brand Template; otherwise the MP4 is downloaded as a fallback.'
+      ? 'Uploads the beta MP4 to Canva and opens your configured Brand Template with editable text fields. Copies your caption. If Canva cannot finish, the MP4 is downloaded as a fallback.'
+      : 'Uploads the beta MP4 to Canva and copies your caption. Editable video text needs a configured Canva Brand Template; otherwise the MP4 is used as the media layer.'
     : canvaStatus.configured
-      ? 'Downloads the MP4 and copies your caption. Connect Canva to upload videos directly; you can still upload the downloaded file in Canva.'
-      : 'Downloads the MP4 and copies your caption. Canva does not currently receive AutoAd videos as editable timelines without Canva Connect API credentials; upload the downloaded file in Canva to edit it.'
-  const includeVoiceover = voiceoverBlob
-    ? audioChoice.blob === voiceoverBlob
-      ? audioChoice.include
-      : video.status === 'ready'
-        ? Boolean(video.includedVoiceover)
-        : true
-    : false
+      ? 'Downloads the MP4 and copies your caption. Connect Canva to upload the beta video directly.'
+      : 'Downloads the MP4 and copies your caption. Direct Canva video import needs Canva Connect credentials on the server.'
+
   const completePostText = buildCompletePostText({
     caption: postCaption,
     handles: socialHandles,
   })
-  const finalizedTemplate = finalizedPost?.templateId
-    ? IMAGE_AD_TEMPLATES.find((item) => item.id === finalizedPost.templateId)
-    : null
-  const finalizedTemplateChanged =
-    finalizedPost?.format === 'image' &&
-    Boolean(finalizedPost.templateId) &&
-    finalizedPost.templateId !== templateId
 
-  function releasePhotoUrl() {
-    if (photoUrlRef.current) {
-      revokeTempUrl(photoUrlRef.current)
-      photoUrlRef.current = ''
+  const routeOptions = [aiStatus?.imageModel, aiStatus?.imageRetryModel, aiStatus?.imageRetryAltModel]
+    .filter(Boolean)
+    .filter((value, index, list) => list.indexOf(value) === index)
+  const nextRetryRoute = (() => {
+    if (!posterFailure) return ''
+    const attempted = posterFailure.route || ''
+    const index = routeOptions.indexOf(attempted)
+    if (index >= 0) return routeOptions[index + 1] || ''
+    return routeOptions.find((route) => route !== attempted) || ''
+  })()
+  const aiUnavailable = Boolean(aiStatus && !aiStatus.tregConfigured)
+  const voiceoverAvailable = Boolean(voiceoverBlob)
+  const posterProgressLabel = posterBusy ? 'Designing poster...' : ''
+
+  function releasePosterUrl() {
+    if (posterUrlRef.current) {
+      revokeTempUrl(posterUrlRef.current)
+      posterUrlRef.current = ''
     }
   }
 
@@ -367,19 +370,9 @@ function AdMediaStudio({
     }
   }
 
-  function releaseFinalImageUrl() {
-    if (finalImageUrlRef.current) {
-      revokeTempUrl(finalImageUrlRef.current)
-      finalImageUrlRef.current = ''
-    }
-  }
-
   function clearFinalizedPostState() {
     finalizedPostRef.current = null
     setFinalizedPost(null)
-    releaseFinalImageUrl()
-    setFinalImageUrl('')
-    setFinalImageBlob(null)
     setPostNotice(null)
     if (projectId && ad?.id) {
       deleteStoredMedia(projectId, ad.id, MEDIA_KINDS.finalImage)
@@ -401,6 +394,7 @@ function AdMediaStudio({
     videoAbortRef.current = null
     releaseVideoUrl()
     setVideoBusy(false)
+    setVideoActionBusy('')
     setVideoNotice(null)
     setVideo({
       status: 'idle',
@@ -429,17 +423,40 @@ function AdMediaStudio({
     mountedRef.current = true
     return () => {
       mountedRef.current = false
-      photoLoadTokenRef.current += 1
+      posterAbortRef.current?.abort()
       videoAbortRef.current?.abort()
-      releasePhotoUrl()
+      releasePosterUrl()
       releaseVideoUrl()
-      releaseFinalImageUrl()
     }
   }, [])
 
   useEffect(() => {
     let cancelled = false
+    async function loadStatus() {
+      setStatusLoading(true)
+      try {
+        const status = await requestAiStatus()
+        if (cancelled || !mountedRef.current) return
+        setAiStatus(status)
+        setStatusError('')
+      } catch {
+        if (cancelled || !mountedRef.current) return
+        setAiStatus(null)
+        setStatusError(
+          'AI poster settings could not be checked. You can still try one request.',
+        )
+      } finally {
+        if (!cancelled && mountedRef.current) setStatusLoading(false)
+      }
+    }
+    loadStatus()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
+  useEffect(() => {
+    let cancelled = false
     async function loadCanvaStatus() {
       try {
         const status = await requestCanvaStatus()
@@ -453,11 +470,11 @@ function AdMediaStudio({
           connected: false,
           expired: false,
           videoTemplateConfigured: false,
-          message: 'Canva status is unavailable right now. Download for Canva still works.',
+          message:
+            'Canva status is unavailable right now. Download for Canva still works.',
         })
       }
     }
-
     loadCanvaStatus()
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search || '')
@@ -481,6 +498,98 @@ function AdMediaStudio({
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    async function restoreMedia() {
+      if (!projectId || !ad?.id) {
+        if (!cancelled && mountedRef.current) setRestoringMedia(false)
+        return
+      }
+      setRestoringMedia(true)
+      try {
+        const [posterEntry, videoEntry] = await Promise.all([
+          getStoredMedia(projectId, ad.id, MEDIA_KINDS.aiPoster),
+          getStoredMedia(projectId, ad.id, MEDIA_KINDS.video),
+        ])
+        if (cancelled || !mountedRef.current) return
+
+        if (posterEntry?.blob) {
+          const url = makeTempUrl(posterEntry.blob)
+          if (url) {
+            releasePosterUrl()
+            posterUrlRef.current = url
+            setPoster({ blob: posterEntry.blob, url, restored: true })
+            setPosterMeta({
+              prompt:
+                typeof posterEntry.meta?.prompt === 'string'
+                  ? posterEntry.meta.prompt
+                  : '',
+              route:
+                typeof posterEntry.meta?.route === 'string'
+                  ? posterEntry.meta.route
+                  : '',
+              callId:
+                typeof posterEntry.meta?.callId === 'string'
+                  ? posterEntry.meta.callId
+                  : '',
+              costMicro: Number(posterEntry.meta?.costMicro) || 0,
+              mediaPath:
+                typeof posterEntry.meta?.mediaPath === 'string'
+                  ? posterEntry.meta.mediaPath
+                  : '',
+              storage:
+                typeof posterEntry.meta?.storage === 'string'
+                  ? posterEntry.meta.storage
+                  : '',
+              message:
+                typeof posterEntry.meta?.message === 'string'
+                  ? posterEntry.meta.message
+                  : '',
+            })
+          }
+        }
+
+        if (videoEntry?.blob) {
+          const url = makeTempUrl(videoEntry.blob)
+          if (url) {
+            releaseVideoUrl()
+            videoUrlRef.current = url
+            setVideo({
+              status: 'ready',
+              url,
+              blob: videoEntry.blob,
+              error: '',
+              restored: true,
+              includedVoiceover: Boolean(videoEntry.meta?.includedVoiceover),
+            })
+          }
+        }
+
+        const savedFinal = getFinalPost(projectId, ad.id)
+        if (savedFinal && savedFinal.format) {
+          finalizedPostRef.current = savedFinal
+          setFinalizedPost(savedFinal)
+          if (typeof savedFinal.caption === 'string') {
+            postCaptionRef.current = savedFinal.caption
+            setPostCaption(savedFinal.caption)
+          }
+        }
+      } finally {
+        if (!cancelled && mountedRef.current) setRestoringMedia(false)
+      }
+    }
+    restoreMedia()
+    return () => {
+      cancelled = true
+    }
+  }, [projectId, ad?.id])
+
+  useEffect(() => {
+    if (previousVoiceoverRef.current === voiceoverBlob) return
+    previousVoiceoverRef.current = voiceoverBlob
+    if (!voiceoverBlob) setIncludeVoiceover(true)
+  }, [voiceoverBlob])
 
   async function handleCanvaConnect() {
     if (canvaActionBusy) return
@@ -547,432 +656,162 @@ function AdMediaStudio({
     }
   }
 
-  // Restore photo, video and finalized post details from this browser.
-  useEffect(() => {
-    let cancelled = false
-    const tokenAtStart = photoLoadTokenRef.current
-    const initialAdUpdatedAt = initialAdUpdatedAtRef.current
-
-    async function restoreMedia() {
-      if (!projectId || !ad?.id) {
-        if (!cancelled && mountedRef.current) setRestoringMedia(false)
-        return
-      }
-
-      try {
-        let photoEntry = null
-        let videoEntry = null
-        let finalImageEntry = null
-        try {
-          ;[photoEntry, videoEntry, finalImageEntry] = await Promise.all([
-            getStoredMedia(projectId, ad.id, MEDIA_KINDS.photo),
-            getStoredMedia(projectId, ad.id, MEDIA_KINDS.video),
-            getStoredMedia(projectId, ad.id, MEDIA_KINDS.finalImage),
-          ])
-        } catch {
-          photoEntry = null
-          videoEntry = null
-          finalImageEntry = null
-        }
-        if (cancelled || !mountedRef.current) return
-
-        if (photoEntry?.blob && photoLoadTokenRef.current === tokenAtStart) {
-          const previewUrl = makeTempUrl(photoEntry.blob)
-          if (previewUrl) {
-            const image = await loadImageElement(previewUrl)
-            if (cancelled || !mountedRef.current) {
-              revokeTempUrl(previewUrl)
-              return
-            }
-            if (photoLoadTokenRef.current === tokenAtStart) {
-              if (!image || !image.naturalWidth || !image.naturalHeight) {
-                revokeTempUrl(previewUrl)
-                deleteStoredMedia(projectId, ad.id, MEDIA_KINDS.photo)
-              } else {
-                releasePhotoUrl()
-                photoUrlRef.current = previewUrl
-                const meta = photoEntry.meta || {}
-                let uploadFile = photoEntry.blob
-                if (typeof File === 'function') {
-                  try {
-                    uploadFile = new File(
-                      [photoEntry.blob],
-                      meta.uploadName ||
-                        photoEntry.name ||
-                        'product-photo.jpg',
-                      {
-                        type:
-                          photoEntry.blob.type ||
-                          photoEntry.type ||
-                          'image/jpeg',
-                      },
-                    )
-                  } catch {
-                    uploadFile = photoEntry.blob
-                  }
-                }
-                setPhoto({
-                  file: uploadFile,
-                  image,
-                  previewUrl,
-                  name: meta.name || photoEntry.name || 'Saved photo',
-                  optimized: Boolean(meta.optimized),
-                  width: image.naturalWidth,
-                  height: image.naturalHeight,
-                  restored: true,
-                })
-              }
-            } else {
-              revokeTempUrl(previewUrl)
-            }
-          }
-        }
-
-        let restoredVideo = false
-        if (videoEntry?.blob) {
-          const meta = videoEntry.meta || {}
-          const matchesVersion =
-            !meta.adUpdatedAt ||
-            !initialAdUpdatedAt ||
-            meta.adUpdatedAt === initialAdUpdatedAt
-          if (matchesVersion) {
-            const url = makeTempUrl(videoEntry.blob)
-            if (url) {
-              releaseVideoUrl()
-              videoUrlRef.current = url
-              setVideo({
-                status: 'ready',
-                url,
-                blob: videoEntry.blob,
-                error: '',
-                restored: true,
-                includedVoiceover: Boolean(meta.includedVoiceover),
-              })
-              restoredVideo = true
-            }
-          } else {
-            deleteStoredMedia(projectId, ad.id, MEDIA_KINDS.video)
-          }
-        }
-
-        const savedFinal = getFinalPost(projectId, ad.id)
-        if (savedFinal) {
-          const matchesVersion =
-            !savedFinal.adUpdatedAt ||
-            !initialAdUpdatedAt ||
-            savedFinal.adUpdatedAt === initialAdUpdatedAt
-          const hasMedia =
-            savedFinal.format === 'video'
-              ? restoredVideo
-              : Boolean(finalImageEntry?.blob)
-          if (matchesVersion && hasMedia) {
-            finalizedPostRef.current = savedFinal
-            setFinalizedPost(savedFinal)
-            if (savedFinal.caption) {
-              postCaptionRef.current = savedFinal.caption
-              setPostCaption(savedFinal.caption)
-            }
-            if (
-              savedFinal.format === 'image' &&
-              savedFinal.templateId &&
-              IMAGE_AD_TEMPLATES.some(
-                (item) => item.id === savedFinal.templateId,
-              )
-            ) {
-              setTemplateState((current) => ({
-                ...current,
-                id: savedFinal.templateId,
-              }))
-            }
-            if (savedFinal.format === 'image' && finalImageEntry?.blob) {
-              const url = makeTempUrl(finalImageEntry.blob)
-              releaseFinalImageUrl()
-              finalImageUrlRef.current = url
-              setFinalImageUrl(url)
-              setFinalImageBlob(finalImageEntry.blob)
-            }
-          } else {
-            removeFinalPost(projectId, ad.id)
-            deleteStoredMedia(projectId, ad.id, MEDIA_KINDS.finalImage)
-          }
-        } else if (finalImageEntry?.blob) {
-          deleteStoredMedia(projectId, ad.id, MEDIA_KINDS.finalImage)
-        }
-      } finally {
-        if (!cancelled && mountedRef.current) setRestoringMedia(false)
-      }
-    }
-
-    restoreMedia()
-    return () => {
-      cancelled = true
-    }
-  }, [projectId, ad?.id])
-
-  // A saved ad text change belongs to a new ad version. Old media is cleared.
-  useEffect(() => {
-    const nextVersion = ad?.updatedAt
-    if (previousAdVersionRef.current === nextVersion) return
-    previousAdVersionRef.current = nextVersion
-    if (!mountedRef.current) return
-    invalidateVideo()
-    resetFinalizedPost({ resetCaption: true })
-  }, [ad?.updatedAt])
-
-  // Keep the voiceover checkbox in sync without deleting restored video.
-  useEffect(() => {
-    const previous = previousVoiceoverRef.current
-    if (previous === voiceoverBlob) return
-    previousVoiceoverRef.current = voiceoverBlob
-    if (!mountedRef.current) return
-    if (previous && (!voiceoverBlob || previous !== voiceoverBlob)) {
-      invalidateVideo()
-      return
-    }
-    if (!previous && voiceoverBlob) {
-      setAudioChoice({
-        blob: voiceoverBlob,
-        include:
-          video.status === 'ready'
-            ? Boolean(video.includedVoiceover)
-            : true,
-      })
-    }
-  }, [voiceoverBlob])
-
-  useEffect(() => {
-    if (!photo?.image || !imageCanvasRef.current) {
-      setImageReady(false)
-      return undefined
-    }
-    let cancelled = false
-    setImageReady(false)
-    setImageError('')
-
-    waitForFonts().then(() => {
-      if (cancelled || !mountedRef.current || !imageCanvasRef.current) return
-      try {
-        drawImageAd(imageCanvasRef.current, {
-          templateId,
-          image: photo.image,
-          ad,
-          profile,
-          language: ad?.language,
-        })
-        setImageReady(true)
-      } catch {
-        setImageError(
-          'Could not draw the image ad preview. Try another photo or template.',
-        )
-      }
-    })
-
-    return () => {
-      cancelled = true
-    }
-  }, [photo, templateId, ad, profile])
-
-  function handleChoosePhotoClick() {
-    fileInputRef.current?.click()
-  }
-
-  async function handlePhotoChange(event) {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    setPhotoError('')
-    setImageNotice(null)
-    setVideoNotice(null)
+  async function handleGeneratePoster() {
+    if (disabled || posterBusy || posterActionBusy || aiUnavailable) return
+    const route = posterFailure && nextRetryRoute ? nextRetryRoute : ''
+    setPosterBusy(true)
+    setPosterNotice(null)
+    setPosterFailure(null)
     setStorageNotice('')
-    if (!file || disabled) return
+    setPromptNotice(null)
+    const controller = new AbortController()
+    posterAbortRef.current = controller
 
-    const validationError = validatePhotoFile(file)
-    if (validationError) {
-      setPhotoError(validationError)
-      return
-    }
-
-    const token = photoLoadTokenRef.current + 1
-    photoLoadTokenRef.current = token
-    setPhotoBusy(true)
-    let originalUrl = ''
     try {
-      originalUrl = makeTempUrl(file)
-      if (!originalUrl) {
-        setPhotoError(
-          'Photo preview is not supported in this browser. Try a newer browser.',
+      const result = await requestAiPoster(
+        buildAiPosterBody({
+          ad: { ...ad, projectId },
+          profile,
+          route,
+          idempotencyKey: createIdempotencyKey(),
+        }),
+        { signal: controller.signal },
+      )
+      if (!mountedRef.current || controller.signal.aborted) return
+      if (!result?.ok || !result?.image_base64) {
+        throw new ApiError(
+          result?.message || 'Treg did not return a poster image. Please try again.',
+          502,
         )
-        return
       }
-      const nextImage = await loadImageElement(originalUrl)
-      if (!mountedRef.current || photoLoadTokenRef.current !== token) {
-        revokeTempUrl(originalUrl)
-        return
-      }
-      if (!nextImage || !nextImage.naturalWidth || !nextImage.naturalHeight) {
-        revokeTempUrl(originalUrl)
-        setPhotoError(
-          'Could not read that photo. Choose another JPG, PNG or WebP image.',
-        )
-        return
+      const blob = base64ToBlob(result.image_base64, result.mime_type)
+      const url = makeTempUrl(blob)
+      if (!url) {
+        throw new ApiError('Poster preview is not supported in this browser.', 502)
       }
 
-      const optimized = await optimizePhotoForUpload(file, nextImage)
-      if (!mountedRef.current || photoLoadTokenRef.current !== token) {
-        revokeTempUrl(originalUrl)
-        return
-      }
-
-      releasePhotoUrl()
-      photoUrlRef.current = originalUrl
-      setPhoto({
-        file: optimized.file,
-        image: nextImage,
-        previewUrl: originalUrl,
-        name: file.name || 'product-photo',
-        optimized: optimized.optimized,
-        width: optimized.width,
-        height: optimized.height,
-        restored: false,
+      releasePosterUrl()
+      posterUrlRef.current = url
+      setPoster({ blob, url, restored: false })
+      setPosterMeta({
+        prompt: typeof result.prompt === 'string' ? result.prompt : '',
+        route: typeof result.route === 'string' ? result.route : '',
+        callId: typeof result.call_id === 'string' ? result.call_id : '',
+        costMicro: Number(result.cost_micro) || 0,
+        mediaPath: typeof result.media_path === 'string' ? result.media_path : '',
+        storage: typeof result.storage === 'string' ? result.storage : '',
+        message: typeof result.message === 'string' ? result.message : '',
       })
+
       invalidateVideo()
       resetFinalizedPost({ resetCaption: false })
 
+      let saved = true
       if (projectId && ad?.id) {
-        const blob = optimized.blob || file
-        const saved = await putStoredMedia(
-          projectId,
-          ad.id,
-          MEDIA_KINDS.photo,
-          blob,
-          {
-            name: file.name || 'product-photo',
-            uploadName: optimized.file?.name || file.name || 'product-photo.jpg',
-            optimized: optimized.optimized,
-            type: blob.type || file.type || 'image/jpeg',
-          },
-        )
-        if (mountedRef.current && !saved) {
-          setStorageNotice(
-            "Your photo is ready now, but this browser couldn't save it for later. It will be cleared when you leave this page.",
-          )
-        }
-      }
-    } catch {
-      revokeTempUrl(originalUrl)
-      if (mountedRef.current && photoLoadTokenRef.current === token) {
-        setPhotoError('Could not read that photo. Choose another image.')
-      }
-    } finally {
-      if (mountedRef.current) setPhotoBusy(false)
-    }
-  }
-
-  function handleRemovePhoto() {
-    photoLoadTokenRef.current += 1
-    releasePhotoUrl()
-    setPhoto(null)
-    setImageReady(false)
-    setPhotoError('')
-    setImageError('')
-    setImageNotice(null)
-    setVideoNotice(null)
-    setStorageNotice('')
-    invalidateVideo()
-    resetFinalizedPost({ resetCaption: false })
-    if (projectId && ad?.id) {
-      deleteStoredMedia(projectId, ad.id, MEDIA_KINDS.photo)
-    }
-    if (fileInputRef.current) fileInputRef.current.value = ''
-  }
-
-  async function drawCurrentImage() {
-    if (!imageCanvasRef.current || !photo?.image) {
-      throw new Error('Choose a product photo first.')
-    }
-    await waitForFonts()
-    drawImageAd(imageCanvasRef.current, {
-      templateId,
-      image: photo.image,
-      ad,
-      profile,
-      language: ad?.language,
-    })
-    return canvasToBlob(imageCanvasRef.current, 'image/png')
-  }
-
-  async function handleDownloadImage() {
-    if (disabled || imageBusy || !photo) return
-    setImageBusy(true)
-    setImageNotice(null)
-    try {
-      const blob = await drawCurrentImage()
-      const ok = downloadBlob(blob, imageFilename)
-      if (!ok) {
-        setImageNotice({
-          tone: 'error',
-          message: 'Could not start the download in this browser.',
+        saved = await putStoredMedia(projectId, ad.id, MEDIA_KINDS.aiPoster, blob, {
+          name: imageFilename,
+          prompt: result.prompt || '',
+          route: result.route || '',
+          callId: result.call_id || '',
+          costMicro: Number(result.cost_micro) || 0,
+          mediaPath: result.media_path || '',
+          storage: result.storage || '',
+          message: result.message || '',
         })
-        return
       }
-      setImageNotice({ tone: 'info', message: 'Image downloaded.' })
-    } catch (caught) {
-      setImageNotice({
-        tone: 'error',
-        message:
-          caught instanceof Error
-            ? caught.message
-            : 'Could not prepare the image. Please try again.',
+      if (!mountedRef.current) return
+      setPosterNotice({
+        tone: 'info',
+        message: [
+          result.message || 'AI poster generated with Treg.',
+          'Review spelling and offer details in your ad language before posting.',
+          saved
+            ? ''
+            : 'This browser could not save the poster for later. Download it if you want to keep it.',
+        ]
+          .filter(Boolean)
+          .join(' '),
       })
+    } catch (caught) {
+      if (!mountedRef.current || caught?.name === 'AbortError') return
+      const message =
+        caught instanceof ApiError
+          ? caught.message
+          : 'Could not generate an AI poster right now. Please try again.'
+      const attemptedRoute = route || aiStatus?.imageModel || ''
+      setPosterFailure({ message, route: attemptedRoute })
     } finally {
-      if (mountedRef.current) setImageBusy(false)
+      if (posterAbortRef.current === controller) posterAbortRef.current = null
+      if (mountedRef.current) setPosterBusy(false)
     }
   }
 
-  async function handleShareImage() {
-    if (disabled || imageBusy || !photo) return
-    setImageBusy(true)
-    setImageNotice(null)
+  async function handleCopyPrompt() {
+    const prompt =
+      posterMeta.prompt ||
+      posterFailure?.prompt ||
+      buildLocalPosterPrompt({ ad: { ...ad, projectId }, profile })
+    const copied = await copyTextToClipboard(prompt)
+    if (!mountedRef.current) return
+    setPromptNotice({
+      tone: copied ? 'info' : 'error',
+      message: copied
+        ? 'Poster prompt copied. Paste it into ChatGPT or Gemini to create the image there.'
+        : 'Could not copy the prompt in this browser. Open the prompt in the panel and copy it manually.',
+    })
+  }
+
+  async function handleDownloadPoster() {
+    if (!poster.blob || posterBusy || posterActionBusy) return
+    setPosterNotice(null)
+    const ok = downloadBlob(poster.blob, imageFilename)
+    setPosterNotice(
+      ok
+        ? { tone: 'info', message: 'AI poster downloaded as PNG.' }
+        : {
+            tone: 'error',
+            message: 'Could not start the download in this browser.',
+          },
+    )
+  }
+
+  async function handleSharePoster() {
+    if (disabled || !poster.blob || posterBusy || posterActionBusy) return
+    setPosterActionBusy('share')
+    setPosterNotice(null)
     try {
-      const blob = await drawCurrentImage()
-      const result = await shareOrDownload(blob, {
+      const result = await shareOrDownload(poster.blob, {
         filename: imageFilename,
-        title: ad?.occasion || 'AutoAd image ad',
+        title: ad?.occasion || 'AutoAd poster',
         text: `${profile?.businessName || 'AutoAd'} · ${ad?.occasion || ''}`.trim(),
       })
       if (result.status === 'shared') {
-        setImageNotice({ tone: 'info', message: 'Image shared.' })
+        setPosterNotice({ tone: 'info', message: 'Poster shared with the PNG attached.' })
       } else if (result.status === 'downloaded') {
-        setImageNotice({ tone: 'info', message: result.message })
+        setPosterNotice({ tone: 'info', message: result.message })
       } else if (result.status === 'error') {
-        setImageNotice({ tone: 'error', message: result.message })
+        setPosterNotice({ tone: 'error', message: result.message })
       }
-    } catch (caught) {
-      setImageNotice({
+    } catch {
+      setPosterNotice({
         tone: 'error',
-        message:
-          caught instanceof Error
-            ? caught.message
-            : 'Could not prepare the image. Please try again.',
+        message: 'Could not share the poster right now. Please try again.',
       })
     } finally {
-      if (mountedRef.current) setImageBusy(false)
+      if (mountedRef.current) setPosterActionBusy('')
     }
   }
 
   async function handleOpenImageInCanva() {
-    if (disabled || imageBusy || !photo) return
-    setImageBusy(true)
-    setImageNotice(null)
+    if (disabled || posterBusy || posterActionBusy || !poster.blob) return
+    setPosterActionBusy('canva')
+    setPosterNotice(null)
     try {
-      const blob = await drawCurrentImage()
-      if (!mountedRef.current) return
-
       if (canvaReady) {
         try {
           const result = await requestCanvaPosterImport({
-            pngBlob: blob,
-            photoBlob: photo.file,
-            spec: buildCanvaPosterSpec({ ad, profile, templateId }),
+            pngBlob: poster.blob,
+            spec: buildCanvaPosterSpec({ ad, profile }),
           })
           if (!mountedRef.current) return
           const editUrl = safeExternalUrl(result?.edit_url)
@@ -980,7 +819,7 @@ function AdMediaStudio({
             const opened = openExternalUrl(editUrl)
             const copied = await copyTextToClipboard(currentCompletePostText())
             if (!mountedRef.current) return
-            setImageNotice({
+            setPosterNotice({
               tone: 'info',
               message: opened
                 ? copied
@@ -997,18 +836,18 @@ function AdMediaStudio({
             typeof result?.message === 'string' && result.message.trim()
               ? result.message.trim()
               : 'Canva did not return an edit link.'
-          const downloaded = downloadBlob(blob, imageFilename)
+          const downloaded = downloadBlob(poster.blob, imageFilename)
           const copied = await copyTextToClipboard(currentCompletePostText())
           if (!mountedRef.current) return
           if (!downloaded) {
-            setImageNotice({
+            setPosterNotice({
               tone: 'error',
               message:
                 'Could not download the image for Canva. Use Download PNG, then upload it in Canva.',
             })
             return
           }
-          setImageNotice({
+          setPosterNotice({
             tone: 'warning',
             message: `Canva handoff: image downloaded${copied ? ' and caption copied' : ''}. ${resultMessage} Use the downloaded PNG in Canva instead.`,
           })
@@ -1028,18 +867,18 @@ function AdMediaStudio({
             caught instanceof ApiError
               ? caught.message
               : 'Canva direct editing was unavailable.'
-          const downloaded = downloadBlob(blob, imageFilename)
+          const downloaded = downloadBlob(poster.blob, imageFilename)
           const copied = await copyTextToClipboard(currentCompletePostText())
           if (!mountedRef.current) return
           if (!downloaded) {
-            setImageNotice({
+            setPosterNotice({
               tone: 'error',
               message:
                 'Could not download the image for Canva. Use Download PNG, then upload it in Canva.',
             })
             return
           }
-          setImageNotice({
+          setPosterNotice({
             tone: 'warning',
             message: `Canva handoff: image downloaded${copied ? ' and caption copied' : ''}. ${reason} Use the downloaded PNG in Canva instead.`,
           })
@@ -1047,11 +886,11 @@ function AdMediaStudio({
         }
       }
 
-      const downloaded = downloadBlob(blob, imageFilename)
+      const downloaded = downloadBlob(poster.blob, imageFilename)
       const copied = await copyTextToClipboard(currentCompletePostText())
       if (!mountedRef.current) return
       if (!downloaded) {
-        setImageNotice({
+        setPosterNotice({
           tone: 'error',
           message:
             'Could not download the image for Canva. Use Download PNG, then upload it in Canva.',
@@ -1062,15 +901,16 @@ function AdMediaStudio({
         ? canvaStatus.expired
           ? ' Your Canva session expired; connect Canva again to edit directly.'
           : ' Connect Canva first to open posters directly; upload the PNG in Canva to edit it.'
-        : ' Direct loading into an editable Canva canvas needs Canva Connect API credentials, which are not configured. Upload the PNG in Canva to edit it.'
-      setImageNotice({
+        : ' Direct loading into Canva needs Canva Connect API credentials, which are not configured. Upload the PNG in Canva to edit it.'
+      setPosterNotice({
         tone: 'info',
         message: copied
           ? `Canva handoff: image downloaded and caption copied.${suffix}`
           : `Canva handoff: image downloaded.${suffix}`,
       })
     } catch (caught) {
-      setImageNotice({
+      if (!mountedRef.current) return
+      setPosterNotice({
         tone: 'error',
         message:
           caught instanceof Error
@@ -1078,142 +918,53 @@ function AdMediaStudio({
             : 'Could not prepare the image for Canva. Please try again.',
       })
     } finally {
-      if (mountedRef.current) setImageBusy(false)
+      if (mountedRef.current) setPosterActionBusy('')
     }
   }
 
   async function handleFinalizeImage() {
-    if (disabled || imageBusy || !photo || !imageReady) return
-    setImageBusy(true)
-    setImageNotice(null)
+    if (disabled || posterBusy || posterActionBusy || !poster.blob) return
+    setPosterNotice(null)
     setPostNotice(null)
-    try {
-      const blob = await drawCurrentImage()
-      if (!mountedRef.current) return
-      const caption = postCaptionRef.current.trim()
-        ? postCaptionRef.current
-        : defaultPostCaption(ad)
-      if (caption !== postCaptionRef.current) {
-        postCaptionRef.current = caption
-        setPostCaption(caption)
-      }
-      const templateName =
-        IMAGE_AD_TEMPLATES.find((item) => item.id === templateId)?.name || ''
-      const meta = {
-        format: 'image',
-        templateId,
-        caption,
-        finalizedAt: new Date().toISOString(),
-        adUpdatedAt: typeof ad?.updatedAt === 'string' ? ad.updatedAt : '',
-      }
-      const url = makeTempUrl(blob)
-      releaseFinalImageUrl()
-      finalImageUrlRef.current = url
-      setFinalImageUrl(url)
-      setFinalImageBlob(blob)
-      finalizedPostRef.current = meta
-      setFinalizedPost(meta)
-
-      let saveMessage = ''
-      if (projectId && ad?.id) {
-        const [stored, savedMeta] = await Promise.all([
-          putStoredMedia(projectId, ad.id, MEDIA_KINDS.finalImage, blob, {
-            templateId,
-            templateName,
-            name: imageFilename,
-          }),
-          Promise.resolve(saveFinalPost(projectId, ad.id, meta)),
-        ])
-        if (!stored || !savedMeta.ok) {
-          saveMessage =
-            savedMeta.message ||
-            'Image finalized for this visit, but this browser could not save it for later.'
-        }
-      }
-      if (!mountedRef.current) return
-      setImageNotice({
-        tone: 'info',
-        message: 'Image finalized. Complete your post below.',
-      })
-      if (saveMessage) {
-        setPostNotice({ tone: 'warning', message: saveMessage })
-      }
-      scrollToCompletePost()
-    } catch (caught) {
-      setImageNotice({
-        tone: 'error',
-        message:
-          caught instanceof Error
-            ? caught.message
-            : 'Could not finalize the image. Please try again.',
-      })
-    } finally {
-      if (mountedRef.current) setImageBusy(false)
+    const caption = postCaptionRef.current.trim()
+      ? postCaptionRef.current
+      : defaultPostCaption(ad)
+    if (caption !== postCaptionRef.current) {
+      postCaptionRef.current = caption
+      setPostCaption(caption)
     }
-  }
-
-  function videoScenes() {
-    const planned = ad?.creativeDirection?.videoScenes
-    if (Array.isArray(planned) && planned.length >= 3) {
-      return planned.slice(0, 4)
+    const meta = {
+      format: 'image',
+      templateId: 'ai-poster',
+      caption,
+      finalizedAt: new Date().toISOString(),
+      adUpdatedAt: typeof ad?.updatedAt === 'string' ? ad.updatedAt : '',
     }
-    const headline = String(
-      ad?.idea?.title || ad?.content?.instagramCaption || ad?.occasion || '',
-    )
-      .replace(/(^|\s)#[^\s#]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim()
-    const subhead = String(
-      ad?.content?.whatsappMessage || ad?.content?.voiceoverScript || '',
-    )
-      .replace(/\s+/g, ' ')
-      .trim()
-    const close = String(
-      ad?.content?.voiceoverScript || ad?.content?.instagramCaption || '',
-    )
-      .replace(/\s+/g, ' ')
-      .trim()
-    return [
-      { kicker: '01', text: headline || ad?.occasion || 'Your ad' },
-      { kicker: '02', text: subhead || headline || ad?.occasion || 'Your product' },
-      { kicker: '03', text: close || subhead || headline || ad?.occasion || 'Shop now' },
-    ]
-  }
-
-  async function drawOverlayBlobs() {
-    const scenes = videoScenes()
-    const blobs = []
-    for (let index = 0; index < scenes.length; index += 1) {
-      const canvas = document.createElement('canvas')
-      drawVideoOverlay(canvas, {
-        ad,
-        profile,
-        language: ad?.language,
-        scene: scenes[index],
-        sceneIndex: index,
-        sceneCount: scenes.length,
-      })
-      blobs.push(await canvasToBlob(canvas, 'image/png'))
+    finalizedPostRef.current = meta
+    setFinalizedPost(meta)
+    if (projectId && ad?.id) {
+      const saved = saveFinalPost(projectId, ad.id, meta)
+      if (!saved.ok) setPostNotice({ tone: 'warning', message: saved.message })
     }
-    return blobs
+    setPosterNotice({
+      tone: 'info',
+      message: 'Image finalized. Complete your post below.',
+    })
+    scrollToCompletePost()
   }
 
   async function handleCreateVideo() {
-    if (disabled || videoBusy || !photo?.file) return
+    if (disabled || videoBusy || videoActionBusy || !poster.blob) return
     invalidateVideo()
     setVideoBusy(true)
     setVideoNotice(null)
     const controller = new AbortController()
     videoAbortRef.current = controller
-
     try {
-      await waitForFonts()
-      const overlayBlobs = await drawOverlayBlobs()
       const audioBlob =
         includeVoiceover && voiceoverBlob ? voiceoverBlob : undefined
-      const blob = await requestVideoAd({
-        photo: photo.file,
-        overlayBlobs,
+      const blob = await requestBetaVideo({
+        frameBlob: poster.blob,
         audioBlob,
         signal: controller.signal,
       })
@@ -1251,11 +1002,12 @@ function AdMediaStudio({
               typeof ad?.updatedAt === 'string' ? ad.updatedAt : '',
             includedVoiceover: Boolean(audioBlob),
             name: videoFilename,
+            beta: true,
           },
         )
         if (mountedRef.current && !saved) {
           setStorageNotice(
-            "Your video is ready now, but this browser couldn't save it for later. Download it if you want to keep it.",
+            "Your beta video is ready now, but this browser couldn't save it for later. Download it if you want to keep it.",
           )
         }
       }
@@ -1268,7 +1020,7 @@ function AdMediaStudio({
         error:
           caught instanceof ApiError
             ? caught.message
-            : 'Could not create the video ad right now. Please try again.',
+            : 'Could not create the beta video right now. Please try again.',
         restored: false,
         includedVoiceover: false,
       })
@@ -1279,7 +1031,7 @@ function AdMediaStudio({
   }
 
   async function handleDownloadVideo() {
-    if (!video.blob || videoBusy) return
+    if (!video.blob || videoBusy || videoActionBusy) return
     setVideoNotice(null)
     const ok = downloadBlob(video.blob, videoFilename)
     if (!ok) {
@@ -1289,30 +1041,40 @@ function AdMediaStudio({
       })
       return
     }
-    setVideoNotice({ tone: 'info', message: 'Video downloaded.' })
+    setVideoNotice({ tone: 'info', message: 'Beta video downloaded as MP4.' })
   }
 
   async function handleShareVideo() {
-    if (!video.blob || videoBusy) return
+    if (!video.blob || videoBusy || videoActionBusy) return
+    setVideoActionBusy('share')
     setVideoNotice(null)
-    const result = await shareOrDownload(video.blob, {
-      filename: videoFilename,
-      title: ad?.occasion || 'AutoAd video ad',
-      text: `${profile?.businessName || 'AutoAd'} · ${ad?.occasion || ''}`.trim(),
-    })
-    if (result.status === 'shared') {
-      setVideoNotice({ tone: 'info', message: 'Video shared.' })
-    } else if (result.status === 'downloaded') {
-      setVideoNotice({ tone: 'info', message: result.message })
-    } else if (result.status === 'error') {
-      setVideoNotice({ tone: 'error', message: result.message })
+    try {
+      const result = await shareOrDownload(video.blob, {
+        filename: videoFilename,
+        title: ad?.occasion || 'AutoAd beta video',
+        text: `${profile?.businessName || 'AutoAd'} · ${ad?.occasion || ''}`.trim(),
+      })
+      if (result.status === 'shared') {
+        setVideoNotice({ tone: 'info', message: 'Beta video shared with the MP4 attached.' })
+      } else if (result.status === 'downloaded') {
+        setVideoNotice({ tone: 'info', message: result.message })
+      } else if (result.status === 'error') {
+        setVideoNotice({ tone: 'error', message: result.message })
+      }
+    } catch {
+      setVideoNotice({
+        tone: 'error',
+        message: 'Could not share the beta video right now. Please try again.',
+      })
+    } finally {
+      if (mountedRef.current) setVideoActionBusy('')
     }
   }
 
   async function handleOpenVideoInCanva() {
-    if (!video.blob || videoBusy) return
+    if (!video.blob || videoBusy || videoActionBusy) return
     setVideoNotice(null)
-    setVideoBusy(true)
+    setVideoActionBusy('canva')
     try {
       if (canvaReady) {
         try {
@@ -1408,7 +1170,7 @@ function AdMediaStudio({
         ? canvaStatus.expired
           ? ' Your Canva session expired; connect Canva again to edit directly.'
           : ' Connect Canva first to open videos directly; upload the MP4 in Canva to edit it.'
-        : ' Direct loading into an editable Canva video timeline needs Canva Connect API credentials, which are not configured. Upload the MP4 in Canva to edit it.'
+        : ' Direct loading into Canva video needs Canva Connect API credentials, which are not configured. Upload the MP4 in Canva to edit it.'
       setVideoNotice({
         tone: 'info',
         message: copied
@@ -1425,12 +1187,12 @@ function AdMediaStudio({
             : 'Could not prepare the video for Canva. Please try again.',
       })
     } finally {
-      if (mountedRef.current) setVideoBusy(false)
+      if (mountedRef.current) setVideoActionBusy('')
     }
   }
 
   function handleFinalizeVideo() {
-    if (disabled || videoBusy || !video.blob) return
+    if (disabled || videoBusy || videoActionBusy || !video.blob) return
     const caption = postCaptionRef.current.trim()
       ? postCaptionRef.current
       : defaultPostCaption(ad)
@@ -1440,16 +1202,10 @@ function AdMediaStudio({
     }
     const meta = {
       format: 'video',
-      templateId: '',
+      templateId: 'beta-video',
       caption,
       finalizedAt: new Date().toISOString(),
       adUpdatedAt: typeof ad?.updatedAt === 'string' ? ad.updatedAt : '',
-    }
-    releaseFinalImageUrl()
-    setFinalImageUrl('')
-    setFinalImageBlob(null)
-    if (projectId && ad?.id) {
-      deleteStoredMedia(projectId, ad.id, MEDIA_KINDS.finalImage)
     }
     finalizedPostRef.current = meta
     setFinalizedPost(meta)
@@ -1460,19 +1216,9 @@ function AdMediaStudio({
     })
     if (projectId && ad?.id) {
       const saved = saveFinalPost(projectId, ad.id, meta)
-      if (!saved.ok) {
-        setPostNotice({
-          tone: 'warning',
-          message: saved.message,
-        })
-      }
+      if (!saved.ok) setPostNotice({ tone: 'warning', message: saved.message })
     }
     scrollToCompletePost()
-  }
-
-  function handleAudioChoiceChange(event) {
-    setAudioChoice({ blob: voiceoverBlob, include: event.target.checked })
-    invalidateVideo()
   }
 
   function handlePostCaptionChange(event) {
@@ -1484,9 +1230,7 @@ function AdMediaStudio({
       finalizedPostRef.current = nextMeta
       setFinalizedPost(nextMeta)
       const saved = saveFinalPost(projectId, ad.id, nextMeta)
-      if (!saved.ok) {
-        setPostNotice({ tone: 'warning', message: saved.message })
-      }
+      if (!saved.ok) setPostNotice({ tone: 'warning', message: saved.message })
     }
   }
 
@@ -1496,9 +1240,7 @@ function AdMediaStudio({
     setSocialHandles(next)
     if (projectId) {
       const saved = saveSocialHandles(projectId, next)
-      if (!saved.ok) {
-        setPostNotice({ tone: 'warning', message: saved.message })
-      }
+      if (!saved.ok) setPostNotice({ tone: 'warning', message: saved.message })
     }
   }
 
@@ -1510,24 +1252,24 @@ function AdMediaStudio({
     if (meta.format === 'video') {
       if (!video.blob) {
         return {
-          error: 'Create the video again, then finalize it for this post.',
+          error: 'Create the beta video again, then finalize it for this post.',
         }
       }
       return {
         blob: video.blob,
         filename: videoFilename,
         kind: 'video',
-        label: 'Video',
+        label: 'Beta video',
       }
     }
-    if (!finalImageBlob) {
-      return { error: 'Finalize this image again to rebuild the post media.' }
+    if (!poster.blob) {
+      return { error: 'Generate the AI poster again to rebuild the post media.' }
     }
     return {
-      blob: finalImageBlob,
-      filename: imageAdFilename(ad, meta.templateId || templateId),
+      blob: poster.blob,
+      filename: imageFilename,
       kind: 'image',
-      label: 'Image',
+      label: 'AI poster',
     }
   }
 
@@ -1587,7 +1329,7 @@ function AdMediaStudio({
       if (result.status === 'shared') {
         setPostNotice({
           tone: 'info',
-          message: 'Post shared using your device share sheet.',
+          message: 'Post shared using your device share sheet with the media attached.',
         })
       } else if (result.status === 'downloaded') {
         const copied = await copyTextToClipboard(text)
@@ -1618,55 +1360,16 @@ function AdMediaStudio({
       return
     }
     const text = currentCompletePostText() || defaultPostCaption(ad)
+    const platformLabel =
+      platform === 'whatsapp'
+        ? 'WhatsApp'
+        : platform === 'x'
+          ? 'X'
+          : PLATFORM_LABELS[platform] || ''
+    if (!platformLabel) return
     setPostNotice(null)
 
-    if (platform === 'whatsapp') {
-      const opened = openExternalUrl(
-        buildWhatsAppShareUrl(socialHandles.whatsapp, text),
-      )
-      const downloaded = downloadBlob(media.blob, media.filename)
-      if (!opened) {
-        setPostNotice({
-          tone: 'error',
-          message:
-            'Could not open WhatsApp. Allow pop-ups for AutoAd and try again.',
-        })
-        return
-      }
-      setPostNotice({
-        tone: 'info',
-        message: downloaded
-          ? `WhatsApp opened with your post text. The ${media.kind} was also downloaded so you can attach it in the chat.`
-          : 'WhatsApp opened with your post text. Attach the finalized media from the preview.',
-      })
-      return
-    }
-
-    if (platform === 'x') {
-      const opened = openExternalUrl(
-        buildXShareUrl(text, socialHandles.x),
-      )
-      const downloaded = downloadBlob(media.blob, media.filename)
-      if (!opened) {
-        setPostNotice({
-          tone: 'error',
-          message: 'Could not open X. Allow pop-ups for AutoAd and try again.',
-        })
-        return
-      }
-      setPostNotice({
-        tone: 'info',
-        message: downloaded
-          ? `X opened with your post text. The ${media.kind} was also downloaded so you can attach it.`
-          : 'X opened with your post text. Attach the finalized media from the preview.',
-      })
-      return
-    }
-
-    if (platform !== 'instagram' && platform !== 'facebook') return
-    const label = PLATFORM_LABELS[platform]
-    const siteUrl = SOCIAL_SITES[platform]
-
+    let mediaDownloaded = false
     const shareFile = fileForShare(media.blob, media.filename)
     if (shareFile && canShareFile(shareFile)) {
       setPostBusy(true)
@@ -1677,793 +1380,967 @@ function AdMediaStudio({
           text,
         })
         if (result.status === 'shared') {
-          setPostNotice({
-            tone: 'info',
-            message: `Shared using your device share sheet. Pick ${label} there.`,
-          })
-        } else if (result.status === 'downloaded') {
-          const copied = await copyTextToClipboard(text)
-          const opened = openExternalUrl(siteUrl)
-          setPostNotice({
-            tone: opened ? 'info' : 'error',
-            message: opened
-              ? `Caption copied and ${media.kind} downloaded. Attach the file in ${label} to post it.`
-              : `The ${media.kind} was downloaded, but ${label} could not open. Allow pop-ups for AutoAd and open ${label} yourself.`,
-          })
-          if (!copied && opened) {
+          if (platform === 'instagram' || platform === 'facebook') {
             setPostNotice({
-              tone: 'warning',
-              message: `Opened ${label} and downloaded the ${media.kind}, but the caption could not be copied. Copy it from above.`,
+              tone: 'info',
+              message: `Shared using your device share sheet. Pick ${platformLabel} there.`,
+            })
+          } else {
+            setPostNotice({
+              tone: 'info',
+              message: `Shared the ${media.label.toLowerCase()} using your device share sheet.`,
             })
           }
-        } else if (result.status === 'error') {
-          setPostNotice({ tone: 'error', message: result.message })
+          return
         }
+        if (result.status === 'cancelled') return
+        if (result.status === 'error') {
+          setPostNotice({ tone: 'error', message: result.message })
+          return
+        }
+        mediaDownloaded = true
       } catch {
-        setPostNotice({
-          tone: 'error',
-          message: `Could not prepare ${label} right now. Please try again.`,
-        })
+        if (mountedRef.current) {
+          setPostNotice({
+            tone: 'error',
+            message: `Could not prepare ${platformLabel} right now. Please try again.`,
+          })
+        }
+        return
       } finally {
         if (mountedRef.current) setPostBusy(false)
       }
+    }
+
+    if (platform === 'whatsapp' || platform === 'x') {
+      const opened = openExternalUrl(
+        platform === 'whatsapp'
+          ? buildWhatsAppShareUrl(socialHandles.whatsapp, text)
+          : buildXShareUrl(text, socialHandles.x),
+      )
+      const downloaded =
+        mediaDownloaded || downloadBlob(media.blob, media.filename)
+      if (!opened) {
+        setPostNotice({
+          tone: 'error',
+          message: `Could not open ${platformLabel}. Allow pop-ups for AutoAd and try again.`,
+        })
+        return
+      }
+      setPostNotice({
+        tone: 'info',
+        message: downloaded
+          ? `${platformLabel} opened with your post text. The ${media.kind} was also downloaded so you can attach it.`
+          : `${platformLabel} opened with your post text. Attach the finalized media from the preview.`,
+      })
       return
     }
 
+    const siteUrl = SOCIAL_SITES[platform]
     const opened = openExternalUrl(siteUrl)
-    const downloaded = downloadBlob(media.blob, media.filename)
+    const downloaded =
+      mediaDownloaded || downloadBlob(media.blob, media.filename)
     const copied = await copyTextToClipboard(text)
     if (!opened) {
       setPostNotice({
         tone: 'error',
-        message: `Could not open ${label} in a new tab. Allow pop-ups for AutoAd and try again.`,
+        message: `Could not open ${platformLabel} in a new tab. Allow pop-ups for AutoAd and try again.`,
       })
       return
     }
     if (downloaded && copied) {
       setPostNotice({
         tone: 'info',
-        message: `Opened ${label}. The ${media.kind} was downloaded and the caption was copied. Attach the file and paste the caption to post.`,
+        message: `Opened ${platformLabel}. The ${media.kind} was downloaded and the caption was copied. Attach the file and paste the caption to post.`,
       })
     } else if (downloaded) {
       setPostNotice({
         tone: 'info',
-        message: `Opened ${label} and downloaded the ${media.kind}. Copy the caption from above and attach the file to post.`,
+        message: `Opened ${platformLabel} and downloaded the ${media.kind}. Copy the caption from above and attach the file to post.`,
       })
     } else {
       setPostNotice({
         tone: 'warning',
-        message: `Opened ${label}, but the ${media.kind} could not be downloaded automatically. Use the download button in the preview.`,
+        message: `Opened ${platformLabel}, but the ${media.kind} could not be downloaded automatically. Use the download button in the preview.`,
       })
     }
   }
 
+  const posterModelLabel = modelShortName(
+    posterMeta.route || aiStatus?.imageModel,
+  )
+  const canvaStateLabel = canvaStatus.loading
+    ? 'Checking Canva...'
+    : canvaReady
+      ? 'Canva connected'
+      : canvaStatus.configured
+        ? canvaStatus.expired
+          ? 'Canva session expired'
+          : 'Canva not connected'
+        : 'Canva setup needed'
+
   return (
     <section
       aria-labelledby="photo-ads-heading"
-      className="ui-card ui-card-accent mt-4 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6"
+      className="ui-card ui-card-accent mt-8 scroll-mt-24 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6"
     >
-      <p className="ui-kicker">Photo ads</p>
-      <h2
-        id="photo-ads-heading"
-        className="mt-2 scroll-mt-24 text-lg font-semibold tracking-tight text-ink"
-      >
-        Add a product photo
-      </h2>
-      <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-        Turn one product photo into a square image ad or a short vertical video
-        ad. Both use the saved ad text and your business name.
-      </p>
-
-      <div className="mt-4 rounded-2xl border border-ink/10 bg-paper-light/60 p-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-ink">
-              Canva direct editing (optional)
-            </p>
-            <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
-              {canvaStatus.loading
-                ? 'Checking Canva connection...'
-                : canvaStatus.message ||
-                  (canvaReady
-                    ? 'Canva is connected for direct poster and video handoff.'
-                    : 'Download for Canva remains available.')}
-            </p>
-          </div>
-          {!canvaStatus.loading && canvaStatus.configured ? (
-            canvaReady ? (
-              <button
-                type="button"
-                onClick={handleCanvaDisconnect}
-                disabled={Boolean(canvaActionBusy)}
-                className={SECONDARY_BUTTON}
-              >
-                {canvaActionBusy === 'disconnect' ? <Spinner /> : null}
-                Disconnect Canva
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleCanvaConnect}
-                disabled={Boolean(canvaActionBusy)}
-                className={SECONDARY_BUTTON}
-              >
-                {canvaActionBusy === 'connect' ? <Spinner /> : null}
-                {canvaStatus.expired ? 'Reconnect Canva' : 'Connect Canva'}
-              </button>
-            )
-          ) : null}
-        </div>
-        {canvaReady ? (
-          <p className="mt-2 text-xs leading-relaxed text-ink-soft/80">
-            {canvaStatus.videoTemplateConfigured
-              ? 'Posters open as editable designs in Canva. Videos open in your configured Canva Brand Template with editable text fields.'
-              : 'Posters open as editable designs in Canva. Videos upload to Canva projects, and editable video text needs a configured Brand Template.'}
-          </p>
-        ) : null}
-        {canvaNotice ? (
-          <div className="mt-3">
-            <Notice
-              tone={canvaNotice.tone}
-              onDismiss={() => setCanvaNotice(null)}
-            >
-              {canvaNotice.message}
-            </Notice>
-          </div>
-        ) : null}
-      </div>
-
-      <div className="mt-4 flex flex-wrap items-center gap-3">
-        <input
-          ref={fileInputRef}
-          id="product-photo-input"
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          onChange={handlePhotoChange}
-          disabled={disabled || photoBusy}
-          className="sr-only"
-        />
-        <button
-          type="button"
-          onClick={handleChoosePhotoClick}
-          disabled={disabled || imageBusy || photoBusy}
-          className={SECONDARY_BUTTON}
-        >
-          {photoBusy ? (
-            <>
-              <Spinner />
-              Preparing photo...
-            </>
-          ) : photo ? (
-            'Change photo'
-          ) : (
-            'Choose photo'
-          )}
-        </button>
-        {photo ? (
-          <button
-            type="button"
-            onClick={handleRemovePhoto}
-            disabled={disabled || imageBusy || photoBusy || videoBusy}
-            className={TEXT_BUTTON}
+      <div className="flex flex-col gap-3 border-b border-ink/10 pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="ui-kicker">AI media studio</p>
+          <h2
+            id="photo-ads-heading"
+            className="mt-2 font-editorial text-3xl leading-none tracking-[-0.025em] text-ink sm:text-4xl"
           >
-            Remove photo
-          </button>
-        ) : null}
-        {photo ? (
-          <span className="max-w-full truncate text-xs text-ink-soft/80">
-            {photo.name}
-          </span>
-        ) : null}
+            Poster, voice and beta video
+          </h2>
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-ink-soft">
+            Treg creates your final AI poster from the grounded ad copy. Turn
+            that poster into a basic beta video with optional Sarvam voiceover,
+            then preview and hand off to Canva or share the real PNG or MP4.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <span className="ui-tag">AI visuals by Treg</span>
+          <span className="ui-tag ui-tag-solid">Beta video · Pre-release</span>
+        </div>
       </div>
-      <p className="mt-2 text-xs leading-relaxed text-ink-soft/80">
-        JPG, PNG or WebP, up to 8 MB. Your photo is saved in this browser for
-        this saved ad and only sent to the AutoAd server when you create a
-        video. Large photos are resized here before upload.
-      </p>
 
-      {photoError ? (
-        <div className="mt-4">
-          <Notice tone="error" onDismiss={() => setPhotoError('')}>
-            {photoError}
-          </Notice>
-        </div>
-      ) : null}
       {storageNotice ? (
-        <div className="mt-4">
-          <Notice tone="warning" onDismiss={() => setStorageNotice('')}>
-            {storageNotice}
-          </Notice>
-        </div>
+        <p className="mt-3 rounded-xl border border-amber-300/70 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-950">
+          {storageNotice}
+        </p>
+      ) : null}
+      {restoringMedia ? (
+        <p className="mt-3 flex items-center gap-2 text-sm text-ink-soft">
+          <Spinner /> Checking for a saved AI poster and beta video...
+        </p>
       ) : null}
 
-      {photo ? (
-        <div className="ui-photo-card mt-4 flex items-center gap-3.5 rounded-2xl border border-ink/12 p-3">
-          <img
-            src={photo.previewUrl}
-            alt="Uploaded product photo"
-            className="ui-photo-thumb h-16 w-16 shrink-0 rounded-xl border border-ink/10 object-cover"
-          />
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-ink">Your product photo</p>
-            <p className="mt-0.5 truncate text-xs text-ink-soft">
-              {photo.name}
-            </p>
-            <div className="mt-2 flex flex-wrap gap-2">
-              <span className="ui-tag">
-                {photo.optimized ? 'Resized for upload' : 'Original size'}
-              </span>
-              {photo.restored ? (
-                <span className="ui-tag ui-tag-solid">
-                  Restored from this browser
-                </span>
-              ) : null}
+      <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1.06fr)_minmax(0,0.94fr)]">
+        <article className="ui-poster-studio rounded-2xl border border-ink/12 bg-paper-light p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-bold tracking-[0.08em] text-coral-deep uppercase">
+                AI poster
+              </p>
+              <h3 className="mt-1 font-editorial text-2xl leading-none text-ink sm:text-3xl">
+                A finished poster, not a local template
+              </h3>
             </div>
+            <span className="ui-tag ui-tag-solid">Treg · 1:1 PNG</span>
           </div>
-        </div>
-      ) : restoringMedia ? (
-        <div className="ui-dropzone mt-5 rounded-2xl px-5 py-9 text-center">
-          <p className="flex items-center justify-center gap-2 text-sm text-ink-soft">
-            <Spinner />
-            Looking for a saved photo and video in this browser...
-          </p>
-        </div>
-      ) : (
-        <div className="ui-dropzone mt-5 rounded-2xl px-5 py-9 text-center">
-          <div className="ui-dropzone-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5">
-              <path
-                d="M4 7.5A2.5 2.5 0 0 1 6.5 5h11A2.5 2.5 0 0 1 20 7.5v9a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5v-9Z"
-                stroke="currentColor"
-                strokeWidth="1.7"
-              />
-              <circle cx="9" cy="10" r="1.4" fill="currentColor" />
-              <path
-                d="m5 17 4.5-4.5 3 3 2.5-2.5L19 17"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </svg>
-          </div>
-          <p className="text-sm leading-relaxed text-ink-soft">
-            Choose a product photo to see image ad templates and video options.
-          </p>
-        </div>
-      )}
 
-      {photo ? (
-        <div className="mt-6 grid gap-7 lg:grid-cols-2 lg:gap-8">
-          <div>
-            <h3 className="text-sm font-semibold text-ink">Image ad</h3>
-            <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-              Pick a template, then download, share, or finalize it for a
-              complete post. Sarvam supplies the headline, supporting line,
-              closing line, palette and suggested layout.
-            </p>
-            {ad?.creativeDirection ? (
-              <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-ink-soft">
-                <span className="ui-tag">Sarvam suggested {ad.creativeDirection.posterLayout}</span>
-                <span className="ui-tag capitalize">{ad.creativeDirection.palette} palette</span>
+          <div className="ui-canvas-frame relative mt-4 overflow-hidden rounded-2xl border">
+            {poster.url ? (
+              <img
+                src={poster.url}
+                alt={`AI generated poster for ${profile?.businessName || 'your business'}`}
+                className="block aspect-square w-full object-contain"
+              />
+            ) : (
+              <div className="flex aspect-square w-full flex-col items-center justify-center bg-[radial-gradient(circle_at_28%_20%,rgba(240,194,89,0.32),transparent_44%),radial-gradient(circle_at_80%_82%,rgba(158,207,192,0.32),transparent_46%),linear-gradient(145deg,#1f5145,#18261f)] px-6 text-center text-paper-light">
+                <span
+                  aria-hidden="true"
+                  className="grid h-14 w-14 place-items-center rounded-2xl bg-paper-light/12 text-sun"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" className="h-7 w-7">
+                    <path
+                      d="M4 18.5 8.5 14l3.2 3.2L16 12l4 6.5H4Z"
+                      fill="currentColor"
+                      opacity=".9"
+                    />
+                    <circle cx="8" cy="7.5" r="2.5" fill="currentColor" />
+                  </svg>
+                </span>
+                <p className="mt-4 max-w-xs font-editorial text-2xl leading-tight text-paper-light">
+                  Your AI poster will appear here.
+                </p>
+                <p className="mt-2 max-w-xs text-sm leading-relaxed text-paper-light/72">
+                  Generate once to let Treg design a finished poster with your
+                  exact headline, business name and call to action.
+                </p>
+              </div>
+            )}
+            {posterBusy ? (
+              <div className="absolute inset-0 grid place-items-center bg-ink/70 p-5 text-center text-paper-light backdrop-blur-[2px]">
+                <div>
+                  <Spinner className="mx-auto h-7 w-7" />
+                  <p className="mt-3 text-sm font-semibold">{posterProgressLabel}</p>
+                  <p className="mt-1 text-sm text-paper-light/72">
+                    One Treg request is running. This can take a moment.
+                  </p>
+                </div>
               </div>
             ) : null}
+          </div>
 
-            <div
-              className="mt-3 grid gap-2"
-              role="group"
-              aria-label="Image ad templates"
-            >
-              {IMAGE_AD_TEMPLATES.map((template) => {
-                const selected = template.id === templateId
-                return (
-                  <button
-                    key={template.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => {
-                      setTemplateState((current) => ({
-                        ...current,
-                        id: template.id,
-                      }))
-                      setImageNotice(null)
-                    }}
-                    disabled={disabled || imageBusy}
-                    className={`ui-template rounded-xl border p-3 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-60 ${
-                      selected ? 'is-selected' : 'border-ink/12 bg-white'
-                    }`}
-                  >
-                    <span className="block text-sm font-semibold text-ink">
-                      {template.name}
-                    </span>
-                    <span className="mt-0.5 block text-xs leading-relaxed text-ink-soft">
-                      {template.description}
-                    </span>
-                  </button>
-                )
-              })}
+          {poster.blob ? (
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-ink-soft">
+              <span className="ui-tag">{posterModelLabel}</span>
+              {posterMeta.storage === 'supabase' ? (
+                <span className="ui-tag">Private Supabase media</span>
+              ) : null}
+              {posterMeta.costMicro ? (
+                <span className="ui-tag">
+                  Cost ${(posterMeta.costMicro / 1_000_000).toFixed(4)}
+                </span>
+              ) : null}
+              {poster.restored ? <span className="ui-tag">Restored on this device</span> : null}
             </div>
+          ) : null}
 
-            <div className="ui-canvas-frame mx-auto mt-4 max-w-[380px]">
-              <canvas
-                ref={imageCanvasRef}
-                width="1080"
-                height="1080"
-                aria-label="Image ad preview"
-                className="block aspect-square w-full rounded-xl border border-ink/12 bg-paper-deep/60"
-              />
-              {!imageReady && !imageError ? (
-                <p className="mt-2 flex items-center justify-center gap-2 text-xs text-ink-soft/80">
-                  <Spinner />
-                  Drawing preview...
+          {statusError ? (
+            <p className="mt-3 rounded-xl border border-amber-300/70 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-950">
+              {statusError}
+            </p>
+          ) : null}
+          {aiStatus?.message ? (
+            <p className="mt-3 text-sm leading-relaxed text-ink-soft">
+              {aiStatus.message}
+            </p>
+          ) : null}
+          {aiUnavailable ? (
+            <div className="mt-3">
+              <Notice tone="warning">
+                Treg image generation is not configured on this server yet.
+                Add TREG_TOKEN on the backend to enable AI posters. No local
+                poster renderer is used as a hidden fallback.
+              </Notice>
+            </div>
+          ) : (
+            <p className="mt-3 text-sm leading-relaxed text-ink-soft">
+              AI poster generation uses Treg image generation, about $0.03 to
+              $0.05 per 1K square poster. One request runs per click and AutoAd
+              never retries or switches providers silently.
+              {statusLoading ? ' Checking server setup...' : ''}
+            </p>
+          )}
+
+          {posterFailure ? (
+            <div className="mt-4 rounded-2xl border border-red-200 bg-red-50/70 p-4">
+              <p className="text-sm font-bold text-red-900">
+                Poster generation did not finish
+              </p>
+              <p className="mt-1 text-sm leading-relaxed text-red-900/85">
+                {posterFailure.message}
+              </p>
+              {nextRetryRoute ? (
+                <p className="mt-2 text-sm leading-relaxed text-red-900/80">
+                  You can trigger a separate retry with{' '}
+                  {modelShortName(nextRetryRoute)}. It only runs when you click.
                 </p>
               ) : null}
             </div>
+          ) : null}
 
-            {imageError ? (
-              <div className="mt-3">
-                <Notice tone="error">{imageError}</Notice>
-              </div>
-            ) : null}
-            {imageNotice ? (
-              <div className="mt-3">
-                <Notice
-                  tone={imageNotice.tone}
-                  onDismiss={() => setImageNotice(null)}
-                >
-                  {imageNotice.message}
-                  {imageNotice.url ? (
-                    <>
-                      {' '}
-                      <a
-                        href={imageNotice.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-semibold underline underline-offset-4"
-                      >
-                        Open Canva design
-                      </a>
-                    </>
-                  ) : null}
-                </Notice>
-              </div>
-            ) : null}
+          {posterNotice ? (
+            <div className="mt-4">
+              <Notice
+                tone={posterNotice.tone}
+                onDismiss={() => setPosterNotice(null)}
+              >
+                {posterNotice.message}
+                {posterNotice.url ? (
+                  <>
+                    {' '}
+                    <a
+                      href={posterNotice.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold underline underline-offset-4"
+                    >
+                      Open Canva design
+                    </a>
+                  </>
+                ) : null}
+              </Notice>
+            </div>
+          ) : null}
 
-            <div className="mt-4 flex flex-wrap gap-3">
+          <div className="mt-4 flex flex-col gap-3">
+            <div className="flex flex-wrap gap-3">
               <button
                 type="button"
-                onClick={handleDownloadImage}
-                disabled={disabled || imageBusy || !imageReady}
+                onClick={handleGeneratePoster}
+                disabled={
+                  disabled ||
+                  posterBusy ||
+                  Boolean(posterActionBusy) ||
+                  videoBusy ||
+                  aiUnavailable
+                }
                 className={PRIMARY_BUTTON}
               >
-                {imageBusy ? <Spinner /> : null}
-                Download PNG
+                {posterBusy ? (
+                  <>
+                    <Spinner />
+                    Designing poster...
+                  </>
+                ) : posterFailure && nextRetryRoute ? (
+                  'Retry with another route'
+                ) : posterFailure ? (
+                  'Try AI poster again'
+                ) : poster.blob ? (
+                  'Generate a new AI poster'
+                ) : (
+                  'Generate AI poster'
+                )}
               </button>
-              <button
-                type="button"
-                onClick={handleShareImage}
-                disabled={disabled || imageBusy || !imageReady}
-                className={SECONDARY_BUTTON}
-              >
-                Share image
-              </button>
-              <button
-                type="button"
-                onClick={handleFinalizeImage}
-                disabled={disabled || imageBusy || !imageReady}
-                className={SECONDARY_BUTTON}
-              >
-                Finalize image
-              </button>
-              <button
-                type="button"
-                onClick={handleOpenImageInCanva}
-                disabled={disabled || imageBusy || !imageReady}
-                className={SECONDARY_BUTTON}
-                aria-label="Open in Canva"
-                title={canvaButtonLabel}
-              >
-                {imageBusy ? <Spinner /> : null}
-                {canvaButtonLabel}
-              </button>
+              {poster.blob ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={handleDownloadPoster}
+                    disabled={
+                      disabled || posterBusy || Boolean(posterActionBusy)
+                    }
+                    className={SECONDARY_BUTTON}
+                  >
+                    Download PNG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleSharePoster}
+                    disabled={
+                      disabled || posterBusy || Boolean(posterActionBusy)
+                    }
+                    className={SECONDARY_BUTTON}
+                  >
+                    {posterActionBusy === 'share' ? <Spinner /> : null}
+                    Share PNG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenImageInCanva}
+                    disabled={
+                      disabled || posterBusy || Boolean(posterActionBusy)
+                    }
+                    className={SECONDARY_BUTTON}
+                    aria-label="Open poster in Canva"
+                    title={posterCanvaHelp}
+                  >
+                    {posterActionBusy === 'canva' ? <Spinner /> : null}
+                    {posterCanvaLabel}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleFinalizeImage}
+                    disabled={
+                      disabled || posterBusy || Boolean(posterActionBusy)
+                    }
+                    className={SECONDARY_BUTTON}
+                  >
+                    Finalize image
+                  </button>
+                </>
+              ) : null}
             </div>
-            <p className="mt-2 text-xs leading-relaxed text-ink-soft/80">
-              {imageCanvaHelp}
+            <p className="text-sm leading-relaxed text-ink-soft/85">
+              {poster.blob
+                ? 'Review every word in your selected ad language before posting. Regenerate manually if a spelling needs another try.'
+                : 'Start with Generate AI poster. If the Treg route fails, you choose whether to retry with another route or use the prompt escape hatch.'}
             </p>
           </div>
 
-          <div>
-            <h3 className="text-sm font-semibold text-ink">Video ad</h3>
-            <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-              Creates a fast-paced vertical 9:16 MP4 from your photo with
-              multiple on-screen beats from the Sarvam creative direction,
-              alternating zooms, and your selected voiceover as the audio
-              track.
+          <details
+            className="mt-4 rounded-2xl border border-ink/12 bg-white/70 p-4"
+            open={Boolean(posterFailure)}
+          >
+            <summary className="cursor-pointer text-sm font-bold text-ink">
+              Prompt escape hatch for ChatGPT or Gemini
+            </summary>
+            <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+              AutoAd never switches image providers silently. You can copy the
+              exact poster prompt and open ChatGPT or Gemini yourself if you
+              prefer another tool. Nothing is sent automatically.
             </p>
+            <div className="mt-3 flex flex-wrap gap-2.5">
+              <button
+                type="button"
+                onClick={handleCopyPrompt}
+                className={SECONDARY_BUTTON}
+              >
+                Copy poster prompt
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  openExternalUrl('https://chatgpt.com/')
+                }
+                className={SECONDARY_BUTTON}
+              >
+                Open ChatGPT
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  openExternalUrl('https://gemini.google.com/')
+                }
+                className={SECONDARY_BUTTON}
+              >
+                Open Gemini
+              </button>
+            </div>
+            {promptNotice ? (
+              <div className="mt-3">
+                <Notice
+                  tone={promptNotice.tone}
+                  onDismiss={() => setPromptNotice(null)}
+                >
+                  {promptNotice.message}
+                </Notice>
+              </div>
+            ) : null}
+          </details>
+        </article>
 
-            {voiceoverBlob ? (
-              <label className="mt-3 flex items-start gap-2.5 rounded-xl border border-ink/12 bg-paper-light/70 p-3 text-sm text-ink-soft">
+        <article className="ui-video-studio rounded-2xl border border-ink/12 bg-paper-light p-4 sm:p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-bold tracking-[0.08em] text-coral-deep uppercase">
+                Beta video
+              </p>
+              <h3 className="mt-1 font-editorial text-2xl leading-none text-ink sm:text-3xl">
+                Gentle motion from your AI poster
+              </h3>
+            </div>
+            <span className="ui-tag ui-tag-solid">Beta · Pre-release</span>
+          </div>
+          <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+            Basic vertical motion with a slow push-in and optional Sarvam
+            voiceover. This is a pre-release feature still under development.
+          </p>
+
+          <div className="ui-video-frame mt-4 flex min-h-[280px] items-center justify-center overflow-hidden rounded-2xl border border-ink/20 bg-ink p-4">
+            {video.url ? (
+              <video
+                controls
+                playsInline
+                preload="metadata"
+                src={video.url}
+                aria-label="Beta video preview"
+                className="mx-auto block max-h-[380px] w-auto max-w-full rounded-xl bg-black"
+              />
+            ) : (
+              <div className="flex aspect-[9/16] max-h-[300px] w-full max-w-[190px] flex-col items-center justify-center rounded-2xl border border-dashed border-paper-light/25 px-4 text-center text-paper-light">
+                <span
+                  aria-hidden="true"
+                  className="grid h-12 w-12 place-items-center rounded-full bg-sun text-ink"
+                >
+                  <svg viewBox="0 0 24 24" fill="none" className="h-6 w-6">
+                    <path d="M9 7.5v9l7.5-4.5L9 7.5Z" fill="currentColor" />
+                  </svg>
+                </span>
+                <p className="mt-3 text-sm leading-relaxed text-paper-light/78">
+                  {videoBusy
+                    ? 'Creating your beta video...'
+                    : 'Your 9:16 beta video preview will appear here.'}
+                </p>
+                <p className="mt-1 font-mono text-sm tracking-wide text-paper-light/55">
+                  720 x 1280 MP4
+                </p>
+              </div>
+            )}
+          </div>
+
+          {video.restored ? (
+            <p className="mt-2 text-sm text-ink-soft">
+              Beta video restored from this browser for this saved ad.
+              {video.includedVoiceover ? ' Voiceover was included.' : ''}
+            </p>
+          ) : null}
+
+          <div className="mt-4 rounded-2xl border border-ink/10 bg-white/70 p-3.5">
+            {voiceoverAvailable ? (
+              <label className="flex items-start gap-3 text-sm text-ink">
                 <input
                   type="checkbox"
                   checked={includeVoiceover}
-                  onChange={handleAudioChoiceChange}
+                  onChange={(event) =>
+                    setIncludeVoiceover(event.target.checked)
+                  }
                   disabled={disabled || videoBusy}
-                  className="mt-0.5 h-4 w-4 accent-ink"
+                  className="mt-0.5 h-4 w-4 accent-[#1f5145]"
                 />
                 <span>
-                  Include the voiceover audio in the video.
-                  <span className="mt-0.5 block text-xs text-ink-soft/80">
-                    The video uses the voiceover length, from 5 to 20 seconds.
+                  Include the saved voiceover in the beta video
+                  <span className="mt-0.5 block text-sm leading-relaxed text-ink-soft">
+                    Leave unchecked to make a silent beta video from the
+                    poster.
                   </span>
                 </span>
               </label>
             ) : (
-              <p className="mt-3 rounded-xl border border-ink/12 bg-paper-light/70 p-3 text-sm leading-relaxed text-ink-soft">
-                Create the voiceover above to add audio. You can still create a
-                silent video now.
+              <p className="text-sm leading-relaxed text-ink-soft">
+                No voiceover audio is saved yet. Create one in the Voiceover
+                section first if you want sound in the beta video.
               </p>
             )}
+          </div>
 
-            {video.status === 'ready' && video.url ? (
-              <div className="mt-4">
-                <div className="ui-video-frame mx-auto mt-4 w-fit max-w-full">
+          <div className="mt-4 flex flex-wrap gap-3">
+            <button
+              type="button"
+              onClick={handleCreateVideo}
+              disabled={
+                disabled ||
+                videoBusy ||
+                Boolean(videoActionBusy) ||
+                posterBusy ||
+                !poster.blob
+              }
+              className={PRIMARY_BUTTON}
+            >
+              {videoBusy ? (
+                <>
+                  <Spinner />
+                  Creating beta video...
+                </>
+              ) : video.status === 'error' ? (
+                'Try beta video again'
+              ) : video.blob ? (
+                'Recreate beta video'
+              ) : (
+                'Create beta video'
+              )}
+            </button>
+            {video.blob ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleDownloadVideo}
+                  disabled={
+                    disabled || videoBusy || Boolean(videoActionBusy)
+                  }
+                  className={SECONDARY_BUTTON}
+                >
+                  Download MP4
+                </button>
+                <button
+                  type="button"
+                  onClick={handleShareVideo}
+                  disabled={
+                    disabled || videoBusy || Boolean(videoActionBusy)
+                  }
+                  className={SECONDARY_BUTTON}
+                >
+                  {videoActionBusy === 'share' ? <Spinner /> : null}
+                  Share video
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenVideoInCanva}
+                  disabled={
+                    disabled || videoBusy || Boolean(videoActionBusy)
+                  }
+                  className={SECONDARY_BUTTON}
+                  aria-label="Open video in Canva"
+                  title={videoCanvaHelp}
+                >
+                  {videoActionBusy === 'canva' ? <Spinner /> : null}
+                  {videoCanvaLabel}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleFinalizeVideo}
+                  disabled={
+                    disabled || videoBusy || Boolean(videoActionBusy)
+                  }
+                  className={SECONDARY_BUTTON}
+                >
+                  Finalize video
+                </button>
+              </>
+            ) : null}
+          </div>
+          {!poster.blob ? (
+            <p className="mt-2 text-sm text-ink-soft">
+              Generate an AI poster first, then create the beta video.
+            </p>
+          ) : null}
+
+          {video.status === 'error' && video.error ? (
+            <div className="mt-3">
+              <Notice tone="error">{video.error}</Notice>
+            </div>
+          ) : null}
+          {videoNotice ? (
+            <div className="mt-3">
+              <Notice
+                tone={videoNotice.tone}
+                onDismiss={() => setVideoNotice(null)}
+              >
+                {videoNotice.message}
+                {videoNotice.url ? (
+                  <>
+                    {' '}
+                    <a
+                      href={videoNotice.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="font-semibold underline underline-offset-4"
+                    >
+                      Open Canva design
+                    </a>
+                  </>
+                ) : null}
+              </Notice>
+            </div>
+          ) : null}
+        </article>
+
+        <section
+          aria-labelledby="canva-handoff-heading"
+          className="rounded-2xl border border-ink/12 bg-[linear-gradient(135deg,rgba(185,220,232,0.45),rgba(255,250,240,0.92))] p-4 sm:p-5 lg:col-span-2"
+        >
+          <div className="grid gap-5 md:grid-cols-[minmax(0,190px)_minmax(0,1fr)]">
+            <div>
+              <div className="overflow-hidden rounded-2xl border border-ink/12 bg-paper-light shadow-sm">
+                {poster.url ? (
+                  <img
+                    src={poster.url}
+                    alt="Poster preview before opening in Canva"
+                    className="block aspect-square w-full object-contain"
+                  />
+                ) : video.url ? (
+                  <video
+                    muted
+                    playsInline
+                    preload="metadata"
+                    src={video.url}
+                    aria-label="Beta video preview before opening in Canva"
+                    className="block aspect-square w-full bg-ink object-contain"
+                  />
+                ) : (
+                  <div className="flex aspect-square items-center justify-center bg-paper-light/80 p-4 text-center text-sm leading-relaxed text-ink-soft">
+                    Preview your AI poster here before connecting Canva.
+                  </div>
+                )}
+              </div>
+              <p className="mt-2 text-center text-sm font-semibold text-ink-soft">
+                Preview before Canva login
+              </p>
+            </div>
+
+            <div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="ui-kicker">Canva handoff</p>
+                  <h3
+                    id="canva-handoff-heading"
+                    className="mt-1 font-editorial text-2xl leading-none text-ink sm:text-3xl"
+                  >
+                    Preview, connect once, then open the real design
+                  </h3>
+                </div>
+                <span className="ui-tag">{canvaStateLabel}</span>
+              </div>
+              <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink-soft">
+                You can always preview your media here before signing in.
+                Canva connection uses the official Canva login link from our
+                server and opens the returned design edit link, never the
+                Canva homepage. If Canva cannot import the file, AutoAd
+                honestly downloads the PNG or MP4 and copies your caption.
+              </p>
+              <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+                {posterCanvaHelp}
+              </p>
+              {canvaStatus.message ? (
+                <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+                  {canvaStatus.message}
+                </p>
+              ) : null}
+
+              <div className="mt-3 flex flex-wrap gap-2.5">
+                {!canvaStatus.loading &&
+                canvaStatus.configured &&
+                !canvaReady ? (
+                  <button
+                    type="button"
+                    onClick={handleCanvaConnect}
+                    disabled={Boolean(canvaActionBusy)}
+                    className={PRIMARY_BUTTON}
+                  >
+                    {canvaActionBusy === 'connect' ? <Spinner /> : null}
+                    {canvaActionBusy === 'connect'
+                      ? 'Opening Canva login...'
+                      : 'Connect Canva'}
+                  </button>
+                ) : null}
+                {canvaReady ? (
+                  <button
+                    type="button"
+                    onClick={handleCanvaDisconnect}
+                    disabled={Boolean(canvaActionBusy)}
+                    className={SECONDARY_BUTTON}
+                  >
+                    {canvaActionBusy === 'disconnect' ? <Spinner /> : null}
+                    Disconnect Canva
+                  </button>
+                ) : null}
+                {poster.blob ? (
+                  <button
+                    type="button"
+                    onClick={handleOpenImageInCanva}
+                    disabled={
+                      disabled || posterBusy || Boolean(posterActionBusy)
+                    }
+                    className={SECONDARY_BUTTON}
+                  >
+                    {posterActionBusy === 'canva' ? <Spinner /> : null}
+                    {canvaReady ? 'Send poster to Canva' : 'Download poster for Canva'}
+                  </button>
+                ) : null}
+                {video.blob ? (
+                  <button
+                    type="button"
+                    onClick={handleOpenVideoInCanva}
+                    disabled={
+                      disabled || videoBusy || Boolean(videoActionBusy)
+                    }
+                    className={SECONDARY_BUTTON}
+                  >
+                    {videoActionBusy === 'canva' ? <Spinner /> : null}
+                    {canvaReady ? 'Send beta video to Canva' : 'Download beta video for Canva'}
+                  </button>
+                ) : null}
+              </div>
+              {canvaNotice ? (
+                <div className="mt-3">
+                  <Notice
+                    tone={canvaNotice.tone}
+                    onDismiss={() => setCanvaNotice(null)}
+                  >
+                    {canvaNotice.message}
+                  </Notice>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        </section>
+
+        <section
+          id="complete-post"
+          aria-labelledby="complete-post-heading"
+          className="ui-post-panel scroll-mt-24 rounded-2xl border border-ink/12 bg-paper-light p-5 sm:p-6 lg:col-span-2"
+        >
+          <p className="ui-kicker">Complete post</p>
+          <h3
+            id="complete-post-heading"
+            className="mt-2 font-editorial text-2xl leading-none text-ink sm:text-3xl"
+          >
+            Finalize an image or video, then share the actual media
+          </h3>
+          <p className="mt-2 max-w-3xl text-sm leading-relaxed text-ink-soft">
+            Finalize the AI poster or beta video, add your social handles here,
+            then share the real PNG or MP4 with your caption through your
+            device share sheet or platform handoff. Direct unattended posting
+            needs authorized platform APIs or a configured Postiz connection.
+          </p>
+
+          {finalizedPost ? (
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <span className="ui-tag ui-tag-solid">
+                Finalized {finalizedPost.format === 'video' ? 'video' : 'image'}
+              </span>
+              <span className="ui-tag">
+                {finalizedPost.format === 'video' ? 'Beta video · MP4' : 'AI poster · PNG'}
+              </span>
+            </div>
+          ) : (
+            <p className="ui-post-empty mt-4 rounded-xl border border-dashed border-ink/20 p-3 text-sm leading-relaxed text-ink-soft">
+              Choose Finalize image or Finalize video to build the complete
+              post here.
+            </p>
+          )}
+
+          <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,230px)_minmax(0,1fr)]">
+            <div>
+              <p className="text-sm font-semibold text-ink">Post preview</p>
+              <div className="ui-post-preview mt-2">
+                {finalizedPost?.format === 'video' && video.url ? (
                   <video
                     controls
                     playsInline
                     preload="metadata"
                     src={video.url}
-                    aria-label="Generated video ad preview"
-                    className="mx-auto block max-h-[420px] w-auto max-w-full rounded-xl bg-black"
+                    aria-label="Finalized beta video post preview"
+                    className="mx-auto block max-h-[360px] w-auto max-w-full rounded-xl bg-black"
                   />
-                </div>
-                {video.restored ? (
-                  <p className="mt-2 text-center text-xs text-ink-soft/80">
-                    Video restored from this browser for this saved ad.
-                  </p>
-                ) : null}
-                <div className="mt-3 flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    onClick={handleDownloadVideo}
-                    disabled={disabled || videoBusy}
-                    className={PRIMARY_BUTTON}
-                  >
-                    Download MP4
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleShareVideo}
-                    disabled={disabled || videoBusy}
-                    className={SECONDARY_BUTTON}
-                  >
-                    Share video
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleFinalizeVideo}
-                    disabled={disabled || videoBusy}
-                    className={SECONDARY_BUTTON}
-                  >
-                    Finalize video
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleOpenVideoInCanva}
-                    disabled={disabled || videoBusy}
-                    className={SECONDARY_BUTTON}
-                    aria-label="Open in Canva"
-                    title={canvaButtonLabel}
-                  >
-                    {videoBusy ? <Spinner /> : null}
-                    {canvaButtonLabel}
-                  </button>
-                </div>
-                <p className="mt-2 text-xs leading-relaxed text-ink-soft/80">
-                  {videoCanvaHelp}
-                </p>
+                ) : finalizedPost?.format === 'image' && poster.url ? (
+                  <img
+                    src={poster.url}
+                    alt="Finalized AI poster for this post"
+                    className="block w-full rounded-xl border border-ink/12"
+                  />
+                ) : (
+                  <div className="ui-post-placeholder flex aspect-square items-center justify-center rounded-xl border border-dashed border-ink/20 p-4 text-center">
+                    <p className="text-sm leading-relaxed text-ink-soft">
+                      No finalized media yet.
+                    </p>
+                  </div>
+                )}
               </div>
-            ) : (
-              <div className="mt-4">
-                <div className="ui-video-placeholder mx-auto flex aspect-[9/16] max-h-[320px] w-full max-w-[190px] flex-col items-center justify-center rounded-2xl border border-dashed border-ink/20 px-4 text-center">
-                  <span
-                    aria-hidden="true"
-                    className="grid h-11 w-11 place-items-center rounded-full bg-cobalt text-white"
-                  >
-                    <svg viewBox="0 0 24 24" fill="none" className="h-5 w-5">
-                      <path
-                        d="M9 7.5v9l7.5-4.5L9 7.5Z"
-                        fill="currentColor"
-                      />
-                    </svg>
-                  </span>
-                  <p className="mt-3 text-xs leading-relaxed text-ink-soft">
-                    {videoBusy
-                      ? 'Creating your 9:16 video...'
-                      : 'Your 9:16 video preview will appear here.'}
-                  </p>
-                  <p className="mt-1 font-mono text-[10px] tracking-wide text-ink-soft/70">
-                    720 x 1280 MP4
-                  </p>
-                </div>
-                <div className="mt-4 flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    onClick={handleCreateVideo}
-                    disabled={disabled || videoBusy || photoBusy}
-                    className={PRIMARY_BUTTON}
-                  >
-                    {videoBusy ? (
-                      <>
-                        <Spinner />
-                        Creating video...
-                      </>
-                    ) : video.status === 'error' ? (
-                      'Try video again'
-                    ) : (
-                      'Create video ad'
-                    )}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {video.status === 'error' && video.error ? (
-              <div className="mt-3">
-                <Notice tone="error">{video.error}</Notice>
-              </div>
-            ) : null}
-            {videoNotice ? (
-              <div className="mt-3">
-                <Notice
-                  tone={videoNotice.tone}
-                  onDismiss={() => setVideoNotice(null)}
+              {finalizedPost ? (
+                <button
+                  type="button"
+                  onClick={handleDownloadPostMedia}
+                  disabled={disabled || postBusy}
+                  className={`${SECONDARY_BUTTON} mt-3 w-full`}
                 >
-                  {videoNotice.message}
-                  {videoNotice.url ? (
-                    <>
-                      {' '}
-                      <a
-                        href={videoNotice.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="font-semibold underline underline-offset-4"
-                      >
-                        Open Canva design
-                      </a>
-                    </>
-                  ) : null}
-                </Notice>
-              </div>
-            ) : null}
-          </div>
-
-          <section
-            id="complete-post"
-            aria-labelledby="complete-post-heading"
-            className="ui-post-panel mt-2 scroll-mt-24 rounded-2xl border border-ink/12 p-5 lg:col-span-2 sm:p-6"
-          >
-            <p className="ui-kicker">Complete post</p>
-            <h3
-              id="complete-post-heading"
-              className="mt-2 text-base font-semibold text-ink"
-            >
-              Finalize an image or video, then post it
-            </h3>
-            <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-              Finalize the current image or video, add your social handles
-              here, and share a complete post with media, caption and handles
-              together.
-            </p>
-
-            {finalizedPost ? (
-              <div className="mt-4 flex flex-wrap items-center gap-2">
-                <span className="ui-tag ui-tag-solid">
-                  Finalized{' '}
+                  Download{' '}
                   {finalizedPost.format === 'video' ? 'video' : 'image'}
-                </span>
-                {finalizedTemplate ? (
-                  <span className="ui-tag">{finalizedTemplate.name}</span>
-                ) : null}
-                {finalizedTemplateChanged ? (
-                  <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
-                    Template changed. Finalize the image again to update it.
-                  </span>
-                ) : null}
-              </div>
-            ) : (
-              <p className="ui-post-empty mt-4 rounded-xl border border-dashed border-ink/20 p-3 text-sm leading-relaxed text-ink-soft">
-                Choose Finalize image or Finalize video to build the complete
-                post here.
-              </p>
-            )}
-
-            <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,230px)_minmax(0,1fr)]">
-              <div>
-                <p className="text-sm font-semibold text-ink">Post preview</p>
-                <div className="ui-post-preview mt-2">
-                  {finalizedPost?.format === 'video' && video.url ? (
-                    <video
-                      controls
-                      playsInline
-                      preload="metadata"
-                      src={video.url}
-                      aria-label="Finalized video post preview"
-                      className="mx-auto block max-h-[360px] w-auto max-w-full rounded-xl bg-black"
-                    />
-                  ) : finalizedPost?.format === 'image' && finalImageUrl ? (
-                    <img
-                      src={finalImageUrl}
-                      alt="Finalized image ad for this post"
-                      className="block w-full rounded-xl border border-ink/12"
-                    />
-                  ) : (
-                    <div className="ui-post-placeholder flex aspect-square items-center justify-center rounded-xl border border-dashed border-ink/20 p-4 text-center">
-                      <p className="text-sm leading-relaxed text-ink-soft">
-                        No finalized media yet.
-                      </p>
-                    </div>
-                  )}
-                </div>
-                {finalizedPost ? (
-                  <button
-                    type="button"
-                    onClick={handleDownloadPostMedia}
-                    disabled={disabled || postBusy}
-                    className={`${SECONDARY_BUTTON} mt-3 w-full`}
-                  >
-                    Download {finalizedPost.format === 'video' ? 'video' : 'image'}
-                  </button>
-                ) : null}
-              </div>
-
-              <div className="min-w-0">
-                <div className="flex items-baseline justify-between gap-3">
-                  <label
-                    htmlFor="final-post-caption"
-                    className="text-sm font-semibold text-ink"
-                  >
-                    Post caption
-                  </label>
-                  <span className="text-xs text-ink-soft/60">
-                    {postCaption.length}/{CAPTION_LIMIT}
-                  </span>
-                </div>
-                <textarea
-                  id="final-post-caption"
-                  name="finalPostCaption"
-                  value={postCaption}
-                  onChange={handlePostCaptionChange}
-                  maxLength={CAPTION_LIMIT}
-                  rows={5}
-                  disabled={disabled}
-                  placeholder="Write or edit the caption for your complete post."
-                  className={`mt-2 resize-y ${INPUT_CLASS}`}
-                />
-
-                <fieldset className="mt-3">
-                  <legend className="text-sm font-semibold text-ink">
-                    Your social handles
-                  </legend>
-                  <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
-                    Saved in this browser for this project and added under
-                    your caption.
-                  </p>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    {HANDLE_FIELDS.map((field) => (
-                      <div key={field.key}>
-                        <label
-                          htmlFor={`post-handle-${field.key}`}
-                          className="block text-xs font-medium text-ink-soft"
-                        >
-                          {field.label}
-                        </label>
-                        <input
-                          id={`post-handle-${field.key}`}
-                          name={`handle-${field.key}`}
-                          type="text"
-                          value={socialHandles[field.key]}
-                          onChange={(event) =>
-                            handleHandleChange(field.key, event.target.value)
-                          }
-                          maxLength={HANDLE_LIMIT}
-                          inputMode={field.inputMode}
-                          autoComplete="off"
-                          spellCheck="false"
-                          disabled={disabled}
-                          placeholder={field.placeholder}
-                          className={`mt-1.5 ${INPUT_CLASS}`}
-                        />
-                      </div>
-                    ))}
-                  </div>
-                </fieldset>
-
-                <div className="mt-4">
-                  <p className="text-xs font-semibold tracking-wide text-ink-soft uppercase">
-                    Complete post text
-                  </p>
-                  <div className="ui-post-text mt-1.5 overflow-x-auto rounded-xl border border-ink/12 bg-paper-light/70 p-3 text-sm leading-relaxed break-words whitespace-pre-wrap text-ink">
-                    {completePostText ||
-                      'Add a caption or a handle to preview the post text.'}
-                  </div>
-                </div>
-
-                {postNotice ? (
-                  <div className="mt-3">
-                    <Notice
-                      tone={postNotice.tone}
-                      onDismiss={() => setPostNotice(null)}
-                    >
-                      {postNotice.message}
-                    </Notice>
-                  </div>
-                ) : null}
-
-                <div className="mt-4 flex flex-wrap gap-3">
-                  <button
-                    type="button"
-                    onClick={handleSharePost}
-                    disabled={disabled || postBusy}
-                    className={PRIMARY_BUTTON}
-                  >
-                    {postBusy ? <Spinner /> : null}
-                    Post on socials
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenPlatform('instagram')}
-                    disabled={disabled || postBusy}
-                    className={SECONDARY_BUTTON}
-                  >
-                    Instagram
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenPlatform('whatsapp')}
-                    disabled={disabled || postBusy}
-                    className={SECONDARY_BUTTON}
-                  >
-                    WhatsApp
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenPlatform('x')}
-                    disabled={disabled || postBusy}
-                    className={SECONDARY_BUTTON}
-                  >
-                    X
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleOpenPlatform('facebook')}
-                    disabled={disabled || postBusy}
-                    className={SECONDARY_BUTTON}
-                  >
-                    Facebook
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleCopyPostText}
-                    disabled={disabled || postBusy}
-                    className={SECONDARY_BUTTON}
-                  >
-                    Copy caption
-                  </button>
-                </div>
-                <p className="mt-2 text-xs leading-relaxed text-ink-soft/80">
-                  Post on socials shares the actual finalized image or video
-                  file through your device share sheet when the browser
-                  supports file sharing. Other platform buttons download the
-                  real PNG or MP4 and copy the complete caption with your
-                  handles before opening the platform; direct unattended
-                  posting needs each platform API credentials and a
-                  public media URL.
-                </p>
-              </div>
+                </button>
+              ) : null}
             </div>
-          </section>
-        </div>
-      ) : null}
+
+            <div className="min-w-0">
+              <div className="flex items-baseline justify-between gap-3">
+                <label
+                  htmlFor="final-post-caption"
+                  className="text-sm font-semibold text-ink"
+                >
+                  Post caption
+                </label>
+                <span className="text-sm text-ink-soft/60">
+                  {postCaption.length}/{CAPTION_LIMIT}
+                </span>
+              </div>
+              <textarea
+                id="final-post-caption"
+                name="finalPostCaption"
+                value={postCaption}
+                onChange={handlePostCaptionChange}
+                maxLength={CAPTION_LIMIT}
+                rows={5}
+                disabled={disabled}
+                placeholder="Write or edit the caption for your complete post."
+                className={`mt-2 resize-y ${INPUT_CLASS}`}
+              />
+
+              <fieldset className="mt-3">
+                <legend className="text-sm font-semibold text-ink">
+                  Your social handles
+                </legend>
+                <p className="mt-0.5 text-sm leading-relaxed text-ink-soft">
+                  Saved in this browser for this project and added under your
+                  caption.
+                </p>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  {HANDLE_FIELDS.map((field) => (
+                    <div key={field.key}>
+                      <label
+                        htmlFor={`post-handle-${field.key}`}
+                        className="block text-sm font-medium text-ink-soft"
+                      >
+                        {field.label}
+                      </label>
+                      <input
+                        id={`post-handle-${field.key}`}
+                        name={`handle-${field.key}`}
+                        type="text"
+                        value={socialHandles[field.key]}
+                        onChange={(event) =>
+                          handleHandleChange(field.key, event.target.value)
+                        }
+                        maxLength={HANDLE_LIMIT}
+                        inputMode={field.inputMode}
+                        autoComplete="off"
+                        spellCheck="false"
+                        disabled={disabled}
+                        placeholder={field.placeholder}
+                        className={`mt-1.5 ${INPUT_CLASS}`}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </fieldset>
+
+              <div className="mt-4">
+                <p className="text-sm font-semibold tracking-wide text-ink-soft uppercase">
+                  Complete post text
+                </p>
+                <div className="ui-post-text mt-1.5 overflow-x-auto rounded-xl border border-ink/12 bg-paper-light/70 p-3 text-sm leading-relaxed break-words whitespace-pre-wrap text-ink">
+                  {completePostText ||
+                    'Add a caption or a handle to preview the post text.'}
+                </div>
+              </div>
+
+              {postNotice ? (
+                <div className="mt-3">
+                  <Notice
+                    tone={postNotice.tone}
+                    onDismiss={() => setPostNotice(null)}
+                  >
+                    {postNotice.message}
+                  </Notice>
+                </div>
+              ) : null}
+
+              <div className="mt-4 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={handleSharePost}
+                  disabled={disabled || postBusy}
+                  className={PRIMARY_BUTTON}
+                >
+                  {postBusy ? <Spinner /> : null}
+                  Post on socials
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenPlatform('instagram')}
+                  disabled={disabled || postBusy}
+                  className={SECONDARY_BUTTON}
+                >
+                  Instagram
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenPlatform('whatsapp')}
+                  disabled={disabled || postBusy}
+                  className={SECONDARY_BUTTON}
+                >
+                  WhatsApp
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenPlatform('x')}
+                  disabled={disabled || postBusy}
+                  className={SECONDARY_BUTTON}
+                >
+                  X
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleOpenPlatform('facebook')}
+                  disabled={disabled || postBusy}
+                  className={SECONDARY_BUTTON}
+                >
+                  Facebook
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyPostText}
+                  disabled={disabled || postBusy}
+                  className={SECONDARY_BUTTON}
+                >
+                  Copy caption
+                </button>
+              </div>
+              <p className="mt-2 text-sm leading-relaxed text-ink-soft/80">
+                Post on socials shares the actual finalized PNG or MP4 file
+                through your device share sheet when the browser supports file
+                sharing. Platform buttons try real file sharing first; when it
+                is unavailable they download the real media and open the
+                platform with your caption and handles ready to attach. Direct
+                unattended publishing requires authorized platform API
+                credentials or a configured Postiz connection.
+              </p>
+            </div>
+          </div>
+        </section>
+      </div>
     </section>
   )
 }

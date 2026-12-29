@@ -338,200 +338,237 @@ function SavedAdPage({ project, ad, store, onSaveStore }) {
   }
 
   return (
-    <div className="max-w-2xl">
-      <AppLink
-        to={projectPath}
-        className="ui-quiet-link inline-flex items-center gap-1.5 rounded-lg text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
-      >
-        <span aria-hidden="true">&larr;</span>
-        Back to project
-      </AppLink>
+    <div className="max-w-6xl">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <AppLink
+          to={projectPath}
+          className="ui-quiet-link inline-flex items-center gap-1.5 rounded-lg text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
+        >
+          <span aria-hidden="true">&larr;</span>
+          Back to project
+        </AppLink>
+        <span className="ui-tag">Saved ad workspace</span>
+      </div>
 
-      <header className="mt-4">
-        <p className="ui-kicker">Saved ad · {profile.businessName}</p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight break-words text-balance text-ink sm:text-4xl">
-          {ad.occasion}
-        </h1>
-        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-medium text-ink-soft">
-          {savedDate ? <span>Saved {savedDate}</span> : null}
-          <span className="ui-tag">{getLanguageLabel(ad.language)}</span>
-          {isDirty ? (
-            <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900">
-              Unsaved changes
-            </span>
-          ) : null}
+      <header className="mt-5 grid gap-6 border-b border-ink/10 pb-7 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
+        <div className="min-w-0">
+          <p className="ui-kicker">Saved ad · {profile.businessName}</p>
+          <h1 className="mt-3 max-w-4xl font-editorial text-[clamp(2.8rem,5.6vw,5rem)] leading-[0.92] tracking-[-0.03em] break-words text-balance text-ink">
+            {ad.occasion}
+          </h1>
+          <div className="mt-4 flex flex-wrap items-center gap-2 text-sm font-medium text-ink-soft">
+            {savedDate ? <span>Saved {savedDate}</span> : null}
+            <span className="ui-tag">{getLanguageLabel(ad.language)}</span>
+            {isDirty ? (
+              <span className="rounded-full bg-[#f8e4af] px-2.5 py-1 text-sm font-semibold text-ink">
+                Unsaved changes
+              </span>
+            ) : null}
+          </div>
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-ink-soft">
+            Ad language applies to generated ads only. Edit the words directly,
+            ask for a revision, create voiceover and generate your AI poster
+            and beta video from the same saved ad.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2.5 lg:justify-end">
+          <AppLink
+            to={projectPath}
+            className={SECONDARY_BUTTON}
+          >
+            Project page
+          </AppLink>
+          <AppLink
+            to={`${projectPath}/ads/new`}
+            className={PRIMARY_BUTTON}
+          >
+            Start another ad
+          </AppLink>
         </div>
       </header>
 
-      <nav aria-label="Saved ad sections" className="ui-jumpbar">
-        <a href="#revise">Ask for changes</a>
+      <nav
+        aria-label="Saved ad sections"
+        className="ui-jumpbar mt-5"
+      >
         <a href="#edit-text">Edit text</a>
+        <a href="#revise">Ask for changes</a>
         {draftVoiceoverScript ? <a href="#voiceover">Voiceover</a> : null}
-        <a href="#photo-ads-heading">Photo and video</a>
+        <a href="#photo-ads-heading">AI poster and video</a>
       </nav>
 
-      <section
-        id="revise"
-        aria-labelledby="change-request-heading"
-        className="ui-card ui-revision-panel mt-6 scroll-mt-24 rounded-2xl border p-5 sm:p-6"
-      >
-        <h2
-          id="change-request-heading"
-          className="text-base font-semibold text-ink"
-        >
-          Ask for changes
-        </h2>
-        <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-          Tell AutoAd what to change in this saved ad. Use your voice or type
-          it. AutoAd keeps your saved facts and language.
-        </p>
+      <div className="mt-6 grid items-start gap-6 lg:grid-cols-[minmax(0,1.12fr)_minmax(0,0.88fr)]">
+        <section id="edit-text" className="scroll-mt-24">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="ui-kicker">Creative Kit · direct editing</p>
+              <h2 className="mt-2 font-editorial text-3xl leading-none tracking-[-0.02em] text-ink sm:text-4xl">
+                Edit ad text
+              </h2>
+              <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+                Change any section directly, switch between Instagram,
+                WhatsApp, video script and voiceover, then save your changes.
+              </p>
+            </div>
+            {isDirty ? (
+              <span className="self-start rounded-full bg-[#f8e4af] px-2.5 py-1 text-sm font-semibold text-ink sm:self-auto">
+                Unsaved changes
+              </span>
+            ) : null}
+          </div>
 
-        <form onSubmit={handleApplyChanges} className="mt-4">
-          <label
-            htmlFor="change-request"
-            className="block text-sm font-semibold text-ink"
-          >
-            What should change?
-          </label>
-          <textarea
-            id="change-request"
-            name="changeRequest"
-            value={changeRequest}
-            onChange={handleChangeRequestChange}
-            maxLength={AD_LIMITS.changeRequest}
-            rows={3}
-            disabled={isRevising}
-            placeholder="e.g. Make the caption shorter and keep the WhatsApp message friendly."
-            className={`mt-2 resize-y ${INPUT_CLASS}`}
-          />
-          <p className="mt-1 text-right text-xs text-ink-soft/80">
-            {changeRequest.length}/{AD_LIMITS.changeRequest}
-          </p>
-
-          <div className="ui-mic-panel">
-            <VoiceInput
-              onTranscript={handleTranscript}
-              onBusyChange={setIsVoiceBusy}
-              buttonLabel="Record change"
-              hint="Up to 30 seconds. Edit the transcript above before applying."
+          <div className="mt-4">
+            <CreativeKit
+              draft={draft}
+              editable
+              onChange={handleDraftChange}
               disabled={isRevising}
+              businessName={profile.businessName}
+              languageLabel={getLanguageLabel(ad.language)}
+              voiceoverSupported={supportsVoiceover(ad.language)}
             />
           </div>
 
-          {changeNotice ? (
+          {editNotice ? (
             <div className="mt-4">
               <Notice
-                tone={changeNotice.tone}
-                onDismiss={() => setChangeNotice(null)}
+                tone={editNotice.tone}
+                onDismiss={() => setEditNotice(null)}
               >
-                {changeNotice.message}
+                {editNotice.message}
               </Notice>
             </div>
           ) : null}
 
-          <div className="mt-4">
-            <button
-              type="submit"
-              disabled={
-                isRevising || isVoiceBusy || !changeRequest.trim() || isDirty
-              }
-              className={`w-full sm:w-auto ${PRIMARY_BUTTON}`}
-            >
-              {isRevising ? (
-                <>
-                  <Spinner />
-                  Updating your ad…
-                </>
-              ) : (
-                'Apply changes'
-              )}
-            </button>
-            {isDirty ? (
-              <p className="mt-2 text-sm text-ink-soft">
-                Save or discard your text edits first, then ask for changes.
-              </p>
-            ) : null}
-          </div>
-        </form>
-      </section>
-
-      {ideaTitle || ideaReason ? (
-        <section className="ui-card mt-4 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6">
-          <h2 className="ui-kicker">Chosen idea</h2>
-          {ideaTitle ? (
-            <p className="mt-2 text-base leading-snug font-semibold break-words text-ink">
-              {ideaTitle}
-            </p>
-          ) : null}
-          {ideaReason ? (
-            <p className="mt-1 text-sm leading-relaxed break-words text-ink-soft">
-              {ideaReason}
-            </p>
-          ) : null}
-        </section>
-      ) : null}
-
-      <div id="edit-text" className="mt-6 scroll-mt-24">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="ui-kicker">Direct editing</p>
-            <h2 className="mt-2 text-base font-semibold text-ink">
-              Edit ad text
-            </h2>
-            <p className="mt-1 text-sm leading-relaxed text-ink-soft">
-              Change any section directly, then save your changes.
-            </p>
-          </div>
-          {isDirty ? (
-            <span className="self-start rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-900 sm:self-auto">
-              Unsaved changes
-            </span>
-          ) : null}
-        </div>
-
-        <div className="mt-4">
-          <CreativeKit
-            draft={draft}
-            editable
-            onChange={handleDraftChange}
-            disabled={isRevising}
-            businessName={profile.businessName}
-            languageLabel={getLanguageLabel(ad.language)}
-            voiceoverSupported={supportsVoiceover(ad.language)}
-          />
-        </div>
-
-        {editNotice ? (
-          <div className="mt-4">
-            <Notice
-              tone={editNotice.tone}
-              onDismiss={() => setEditNotice(null)}
-            >
-              {editNotice.message}
-            </Notice>
-          </div>
-        ) : null}
-
-        <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
-          <button
-            type="button"
-            onClick={handleSaveDraft}
-            disabled={!isDirty || isRevising}
-            className={PRIMARY_BUTTON}
-          >
-            Save changes
-          </button>
-          {isDirty ? (
+          <div className="mt-4 flex flex-col-reverse gap-3 sm:flex-row sm:items-center">
             <button
               type="button"
-              onClick={handleDiscardDraft}
-              disabled={isRevising}
-              className={SECONDARY_BUTTON}
+              onClick={handleSaveDraft}
+              disabled={!isDirty || isRevising}
+              className={PRIMARY_BUTTON}
             >
-              Discard changes
+              Save changes
             </button>
+            {isDirty ? (
+              <button
+                type="button"
+                onClick={handleDiscardDraft}
+                disabled={isRevising}
+                className={SECONDARY_BUTTON}
+              >
+                Discard changes
+              </button>
+            ) : null}
+          </div>
+        </section>
+
+        <aside className="grid content-start gap-4">
+          <section
+            id="revise"
+            aria-labelledby="change-request-heading"
+            className="ui-card ui-revision-panel scroll-mt-24 rounded-2xl border p-5 sm:p-6"
+          >
+            <p className="ui-kicker">Sarvam revision</p>
+            <h2
+              id="change-request-heading"
+              className="mt-2 font-editorial text-3xl leading-none tracking-[-0.02em] text-ink"
+            >
+              Ask for changes
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+              Tell AutoAd what to change in this saved ad. Use your voice or
+              type it. AutoAd keeps your saved facts and language.
+            </p>
+
+            <form onSubmit={handleApplyChanges} className="mt-4">
+              <label
+                htmlFor="change-request"
+                className="block text-sm font-semibold text-ink"
+              >
+                What should change?
+              </label>
+              <textarea
+                id="change-request"
+                name="changeRequest"
+                value={changeRequest}
+                onChange={handleChangeRequestChange}
+                maxLength={AD_LIMITS.changeRequest}
+                rows={3}
+                disabled={isRevising}
+                placeholder="e.g. Make the caption shorter and keep the WhatsApp message friendly."
+                className={`mt-2 resize-y ${INPUT_CLASS}`}
+              />
+              <p className="mt-1 text-right text-sm text-ink-soft/80">
+                {changeRequest.length}/{AD_LIMITS.changeRequest}
+              </p>
+
+              <div className="ui-mic-panel">
+                <VoiceInput
+                  onTranscript={handleTranscript}
+                  onBusyChange={setIsVoiceBusy}
+                  buttonLabel="Record change"
+                  hint="Up to 30 seconds. Edit the transcript above before applying."
+                  disabled={isRevising}
+                />
+              </div>
+
+              {changeNotice ? (
+                <div className="mt-4">
+                  <Notice
+                    tone={changeNotice.tone}
+                    onDismiss={() => setChangeNotice(null)}
+                  >
+                    {changeNotice.message}
+                  </Notice>
+                </div>
+              ) : null}
+
+              <div className="mt-4">
+                <button
+                  type="submit"
+                  disabled={
+                    isRevising ||
+                    isVoiceBusy ||
+                    !changeRequest.trim() ||
+                    isDirty
+                  }
+                  className={`w-full sm:w-auto ${PRIMARY_BUTTON}`}
+                >
+                  {isRevising ? (
+                    <>
+                      <Spinner />
+                      Updating your ad...
+                    </>
+                  ) : (
+                    'Apply changes'
+                  )}
+                </button>
+                {isDirty ? (
+                  <p className="mt-2 text-sm text-ink-soft">
+                    Save or discard your text edits first, then ask for
+                    changes.
+                  </p>
+                ) : null}
+              </div>
+            </form>
+          </section>
+
+          {ideaTitle || ideaReason ? (
+            <section className="ui-card rounded-2xl border border-ink/12 bg-paper-light p-5 shadow-sm sm:p-6">
+              <p className="ui-kicker">Chosen idea</p>
+              {ideaTitle ? (
+                <p className="mt-2 font-editorial text-2xl leading-tight break-words text-ink">
+                  {ideaTitle}
+                </p>
+              ) : null}
+              {ideaReason ? (
+                <p className="mt-2 text-sm leading-relaxed break-words text-ink-soft">
+                  {ideaReason}
+                </p>
+              ) : null}
+            </section>
           ) : null}
-        </div>
+        </aside>
       </div>
 
       {draftVoiceoverScript ? (
@@ -548,7 +585,7 @@ function SavedAdPage({ project, ad, store, onSaveStore }) {
           <section
             id="voiceover"
             aria-busy="true"
-            className="ui-card ui-card-accent mt-4 scroll-mt-24 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6"
+            className="ui-card ui-card-accent mt-6 scroll-mt-24 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-6"
           >
             <h2 className="ui-kicker">Voiceover</h2>
             <p className="mt-2 flex items-center gap-2 text-base leading-relaxed text-ink-soft">
@@ -567,7 +604,7 @@ function SavedAdPage({ project, ad, store, onSaveStore }) {
         disabled={isRevising}
       />
 
-      <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
+      <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3 border-t border-ink/10 pt-5">
         <AppLink to={projectPath} className={TEXT_LINK}>
           Back to project
         </AppLink>

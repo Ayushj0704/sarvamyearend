@@ -25,7 +25,7 @@ const PIECES = [
     title: 'Video script',
     kicker: 'Scene by scene',
     rows: 8,
-    hint: 'Beat-by-beat plan for your vertical motion video.',
+    hint: 'Beat-by-beat plan for your beta vertical video.',
   },
   {
     key: 'voiceoverScript',
@@ -57,24 +57,24 @@ function InstagramPreview({ text, businessName }) {
   return (
     <div className="ui-social-frame ui-social-instagram">
       <div className="flex items-center gap-3 border-b border-ink/10 px-4 py-3">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cobalt to-mint text-xs font-bold text-white">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-cobalt to-mint text-sm font-bold text-white">
           {initials(businessName)}
         </span>
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-ink">
             {businessName || 'Your business'}
           </p>
-          <p className="text-xs text-ink-soft">Sponsored post</p>
+          <p className="text-sm text-ink-soft">Sponsored post</p>
         </div>
       </div>
       <div className="ui-social-photo-strip" aria-hidden="true">
-        <span>Photo / video ad goes here</span>
+        <span>Your AI poster or beta video lives here</span>
       </div>
       <div className="px-4 py-3">
         <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-ink">
           {text}
         </p>
-        <p className="mt-3 text-xs font-medium tracking-wide text-ink-soft">
+        <p className="mt-3 text-sm font-medium tracking-wide text-ink-soft">
           Like · Comment · Share
         </p>
       </div>
@@ -86,14 +86,14 @@ function WhatsAppPreview({ text, businessName }) {
   return (
     <div className="ui-social-frame ui-social-whatsapp">
       <div className="flex items-center gap-3 bg-[#075e54] px-4 py-3 text-white">
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/20 text-xs font-bold">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/20 text-sm font-bold">
           {initials(businessName)}
         </span>
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold">
             {businessName || 'Your business'}
           </p>
-          <p className="text-xs text-white/75">WhatsApp broadcast preview</p>
+          <p className="text-sm text-white/75">WhatsApp broadcast preview</p>
         </div>
       </div>
       <div className="ui-chat-paper px-4 py-5">
@@ -101,7 +101,7 @@ function WhatsAppPreview({ text, businessName }) {
           <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-ink">
             {text}
           </p>
-          <p className="mt-1.5 text-right text-[11px] text-ink-soft/80">
+          <p className="mt-1.5 text-right text-sm text-ink-soft/80">
             Ready to send
           </p>
         </div>
@@ -163,7 +163,7 @@ function VoiceoverPreview({ text, languageLabel, voiceoverSupported }) {
           <p className="text-sm font-semibold text-ink">
             Spoken voiceover preview
           </p>
-          <p className="text-xs text-ink-soft">
+          <p className="text-sm text-ink-soft">
             {languageLabel || 'Ad language'} ·{' '}
             {voiceoverSupported
               ? 'Sarvam Bulbul voice'
@@ -320,7 +320,7 @@ function CreativeKit({
             <div className="ui-kit-panel-head">
               <div>
                 <p className="ui-kicker">{piece.kicker}</p>
-                <h2 className="mt-1 text-lg font-semibold tracking-tight text-ink">
+                <h2 className="mt-1 font-editorial text-2xl leading-none tracking-[-0.02em] text-ink">
                   {piece.title}
                 </h2>
               </div>
@@ -356,7 +356,7 @@ function CreativeKit({
                   >
                     Edit {piece.title.toLowerCase()}
                   </label>
-                  <p className="mt-1 text-xs leading-relaxed text-ink-soft">
+                  <p className="mt-1 text-sm leading-relaxed text-ink-soft">
                     {piece.key === 'voiceoverScript' && !voiceoverSupported
                       ? 'Spoken copy for reference. Generated voiceover audio is not available for this language yet; ad text and recorded voice input still work.'
                       : piece.hint}
@@ -376,13 +376,13 @@ function CreativeKit({
             </div>
 
             {copied === 'copy-failed' && selected ? (
-              <p className="mt-2 text-xs font-medium text-red-700" role="alert">
+              <p className="mt-2 text-sm font-medium text-red-700" role="alert">
                 Copy is not available in this browser. Select the text above to
                 copy it manually.
               </p>
             ) : null}
             {overLimit && selected ? (
-              <p className="mt-2 text-xs font-medium text-red-700" role="alert">
+              <p className="mt-2 text-sm font-medium text-red-700" role="alert">
                 This piece is longer than the recommended limit.
               </p>
             ) : null}

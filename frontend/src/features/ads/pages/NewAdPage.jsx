@@ -427,7 +427,7 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
   }
 
   return (
-    <div className="max-w-2xl">
+    <div className="max-w-4xl">
       <AppLink
         to={`/projects/${encodeURIComponent(project.id)}`}
         className="ui-quiet-link inline-flex items-center gap-1.5 rounded-lg text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
@@ -440,10 +440,10 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
         <p className="ui-kicker">
           New ad · {profile.businessName}
         </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-balance text-ink sm:text-4xl">
+        <h1 className="mt-3 font-editorial text-[clamp(2.8rem,5.5vw,4.8rem)] leading-[0.92] tracking-[-0.03em] text-balance text-ink">
           {heading}
         </h1>
-        <p className="mt-2 max-w-xl text-base leading-relaxed text-pretty text-ink-soft">
+        <p className="mt-3 max-w-2xl text-base leading-relaxed text-pretty text-ink-soft sm:text-lg">
           {intro}
         </p>
         <StepIndicator stage={stage} />
@@ -544,7 +544,7 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
               />
               <span>
                 Use idea notes
-                <span className="mt-0.5 block text-xs leading-relaxed text-ink-soft/80">
+                <span className="mt-0.5 block text-sm leading-relaxed text-ink-soft/80">
                   Optional. Adds a few relevant prompts from AutoAd&apos;s
                   built-in idea playbook. Nothing from other projects is used.
                 </span>
@@ -736,7 +736,7 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
                     key={`${index}-${scene.kicker}`}
                     className="rounded-xl border border-ink/10 bg-paper-light/60 p-3"
                   >
-                    <span className="text-[11px] font-semibold tracking-[0.14em] text-cobalt uppercase">
+                    <span className="text-sm font-semibold tracking-[0.14em] text-cobalt uppercase">
                       {scene.kicker}
                     </span>
                     <p className="mt-1 text-sm leading-snug text-ink">
@@ -745,9 +745,11 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
                   </li>
                 ))}
               </ol>
-              <p className="mt-3 text-xs leading-relaxed text-ink-soft">
-                Sarvam wrote this direction from your saved facts. The poster
-                and fast multi-scene video are rendered from it in AutoAd.
+              <p className="mt-3 text-sm leading-relaxed text-ink-soft">
+                Sarvam wrote this direction from your saved facts. After you
+                save this ad, generate an AI poster with Treg and turn it into a
+                basic beta video with optional voiceover. Canva handoff and
+                media sharing live in the saved ad workspace.
               </p>
             </section>
           ) : null}
@@ -758,7 +760,7 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
                 <h2 className="ui-kicker">Voiceover studio</h2>
                 <p className="mt-2 text-base leading-relaxed text-ink-soft">
                   Create the spoken version in {getLanguageLabel(profile.language)}.
-                  This audio becomes the soundtrack of your video ad.
+                  This audio becomes the soundtrack of your basic beta video.
                 </p>
               </div>
               <span className="ui-voice-studio-badge">Sarvam Bulbul</span>
@@ -769,7 +771,7 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
                 <Notice tone="info">
                   Voiceover audio is not available for Maithili yet. You can
                   still write Maithili ad text, record voice input and create a
-                  silent motion video.
+                  silent beta video.
                 </Notice>
               </div>
             ) : voiceover.status === 'ready' && voiceover.url ? (
@@ -828,9 +830,9 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
             <h2 className="ui-kicker">Save and continue</h2>
             <p className="mt-2 text-base leading-relaxed text-ink-soft">
               Save this ad to {profile.businessName}&apos;s history and open the
-              editor. There you can edit any text, ask for voice or text
-              changes, add a photo, create an image or video ad, and build a
-              complete post to share.
+              saved ad workspace. There you can edit any text, ask for voice or
+              text changes, create voiceover, generate an AI poster with Treg,
+              make a basic beta video and share the real PNG or MP4.
             </p>
 
             {saveResult.error ? (
@@ -849,7 +851,7 @@ function NewAdPage({ project, store, onSaveStore, onSaved }) {
                     to={`/projects/${encodeURIComponent(project.id)}/ads/${encodeURIComponent(saveResult.adId)}`}
                     className={PRIMARY_BUTTON}
                   >
-                    Add photo and video
+                    Open poster and video studio
                   </AppLink>
                   <AppLink
                     to={`/projects/${encodeURIComponent(project.id)}/ads/${encodeURIComponent(saveResult.adId)}`}

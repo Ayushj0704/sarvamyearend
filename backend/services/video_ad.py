@@ -381,3 +381,203 @@ def create_video_ad(
             detail="The video was created but came back empty. Please try again.",
         )
     return video_bytes
+
+
+def _beta_frame_filter(index: int, total_duration: float) -> str:
+    width = VIDEO_WIDTH
+    height = VIDEO_HEIGHT
+    return (
+        f"[{index}:v]split[{index}a][{index}b];"
+        f"[{index}a]scale={width}:{height}:force_original_aspect_ratio=increase,"
+        f"crop={width}:{height},gblur=sigma=26,eq=brightness=-0.04[bg{index}];"
+        f"[{index}b]scale={width - 80}:{height - 240}:force_original_aspect_ratio=decrease,"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black@0[fg{index}];"
+        f"[bg{index}][fg{index}]overlay=(W-w)/2:(H-h)/2:format=auto,"
+        f"zoompan=z='min(zoom+0.00022,1.06)':"
+        f"x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':"
+        f"d=1:s={width}x{height}:fps={VIDEO_FPS},"
+        f"trim=duration={total_duration:.3f},setpts=PTS-STARTPTS,"
+        f"format=yuv420p[v{index}]"
+    )
+
+
+def create_beta_video(
+    *,
+    frame_bytes: bytes,
+    frame_content_type: str | None,
+    second_frame_bytes: bytes | None = None,
+    second_frame_content_type: str | None = None,
+    audio_bytes: bytes | None = None,
+    audio_content_type: str | None = None,
+) -> bytes:
+    """Create a basic Beta video from one or two AI poster frames.
+
+    Frames are fitted over a softly blurred vertical background with a slow
+    push-in and a gentle crossfade. Optional Bulbul voiceover is muxed in.
+    """
+    frames: list[tuple[bytes, str | None]] = [(frame_bytes, frame_content_type)]
+    if second_frame_bytes:
+        frames.append((second_frame_bytes, second_frame_content_type))
+    if not frame_bytes:
+        raise HTTPException(
+            status_code=400,
+            detail="Generate an AI poster first, then create the beta video.",
+        )
+    prepared_paths: list[tuple[bytes, str]] = []
+    for item, content_type in frames:
+        if not item:
+            raise HTTPException(status_code=400, detail="A video frame was empty.")
+        if len(item) > MAX_PHOTO_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="That frame is too large for the beta video. Use a smaller image.",
+            )
+        suffix = PHOTO_SUFFIX_BY_TYPE.get(_bare_content_type(content_type))
+        if not suffix:
+            raise HTTPException(
+                status_code=400,
+                detail="Beta video frames must be PNG, JPG or WebP images.",
+            )
+        prepared_paths.append((item, suffix))
+
+    audio_suffix: str | None = None
+    if audio_bytes is not None:
+        if not audio_bytes:
+            raise HTTPException(
+                status_code=400,
+                detail="The voiceover audio is empty. Create it again and try once more.",
+            )
+        if len(audio_bytes) > MAX_VIDEO_AUDIO_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="The voiceover audio is too large to add to the video.",
+            )
+        audio_suffix = AUDIO_SUFFIX_BY_TYPE.get(
+            _bare_content_type(audio_content_type), ".wav"
+        )
+
+    with tempfile.TemporaryDirectory(prefix="autoad-beta-video-") as temp_dir:
+        work_dir = Path(temp_dir)
+        frame_paths: list[Path] = []
+        for index, (raw, suffix) in enumerate(prepared_paths):
+            path = work_dir / f"frame-{index}{suffix}"
+            path.write_bytes(raw)
+            frame_paths.append(path)
+        audio_path: Path | None = None
+        if audio_bytes is not None:
+            audio_path = work_dir / f"audio{audio_suffix}"
+            audio_path.write_bytes(audio_bytes)
+        duration = (
+            _probe_audio_duration(audio_path)
+            if audio_path is not None
+            else VIDEO_DEFAULT_SECONDS
+        )
+        output_path = work_dir / "autoad-beta-video.mp4"
+        command = [FFMPEG_BIN, "-y", "-hide_banner", "-loglevel", "error"]
+        for path in frame_paths:
+            command.extend(
+                [
+                    "-loop",
+                    "1",
+                    "-framerate",
+                    str(VIDEO_FPS),
+                    "-t",
+                    f"{duration:.3f}",
+                    "-i",
+                    str(path),
+                ]
+            )
+        if audio_path is not None:
+            command.extend(["-i", str(audio_path)])
+
+        filters = [_beta_frame_filter(index, duration) for index in range(len(frame_paths))]
+        if len(frame_paths) == 1:
+            video_label = "v0"
+        else:
+            fade = min(0.8, max(0.3, duration * 0.12))
+            offset = max(0.1, duration / 2 - fade / 2)
+            filters.append(
+                f"[v0][v1]xfade=transition=fade:duration={fade:.3f}:"
+                f"offset={offset:.3f},format=yuv420p[v]"
+            )
+            video_label = "v"
+        command.extend(["-filter_complex", ";".join(filters), "-map", f"[{video_label}]"])
+        if audio_path is not None:
+            audio_index = len(frame_paths)
+            command.extend(
+                [
+                    "-map",
+                    f"{audio_index}:a:0",
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "128k",
+                    "-ar",
+                    "44100",
+                    "-ac",
+                    "2",
+                ]
+            )
+        command.extend(
+            [
+                "-t",
+                f"{duration:.2f}",
+                "-r",
+                str(VIDEO_FPS),
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-crf",
+                "23",
+                "-pix_fmt",
+                "yuv420p",
+                "-movflags",
+                "+faststart",
+                str(output_path),
+            ]
+        )
+        try:
+            completed = subprocess.run(
+                command,
+                capture_output=True,
+                timeout=VIDEO_TIMEOUT_SECONDS,
+                check=False,
+            )
+        except FileNotFoundError:
+            raise HTTPException(
+                status_code=503,
+                detail="Video creation is not available because FFmpeg is missing on this server.",
+            ) from None
+        except subprocess.TimeoutExpired:
+            raise HTTPException(
+                status_code=504,
+                detail="Creating the beta video took too long. Try a shorter voiceover.",
+            ) from None
+        except OSError:
+            raise HTTPException(
+                status_code=503,
+                detail="Video creation is not available because FFmpeg could not start.",
+            ) from None
+        if completed.returncode != 0:
+            error_text = (completed.stderr or b"").decode("utf-8", "replace")
+            logger.warning(
+                "FFmpeg failed to create beta video: %s",
+                error_text.strip().splitlines()[-1][:300]
+                if error_text.strip()
+                else "unknown error",
+            )
+            raise HTTPException(
+                status_code=422,
+                detail="Could not create the beta video from these frames or audio. Try again.",
+            )
+        try:
+            video_bytes = output_path.read_bytes()
+        except OSError:
+            video_bytes = b""
+    if not video_bytes:
+        raise HTTPException(
+            status_code=500,
+            detail="The beta video came back empty. Please try again.",
+        )
+    return video_bytes

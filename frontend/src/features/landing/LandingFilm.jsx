@@ -87,7 +87,7 @@ export default function LandingFilm() {
       <div className="relative mx-auto w-full max-w-[1400px]">
         <Reveal className="flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between lg:gap-16">
           <div className="max-w-4xl">
-            <p className="flex items-center gap-3 font-mono text-[0.66rem] tracking-[0.18em] text-mint uppercase sm:text-xs">
+            <p className="flex items-center gap-3 font-mono text-sm tracking-[0.18em] text-mint uppercase sm:text-sm">
               <span className="h-1.5 w-1.5 rounded-full bg-mint" />
               Watch AutoAd in motion
             </p>
@@ -140,7 +140,7 @@ export default function LandingFilm() {
                       <PlaySeal className="landing-film-seal h-full w-full drop-shadow-[0_14px_28px_rgba(2,12,28,0.45)]" />
                       <span className="sr-only">Play film with sound</span>
                     </button>
-                    <p className="mt-5 rounded-full border border-paper/25 bg-night/70 px-4 py-2 font-mono text-[0.6rem] tracking-[0.14em] text-paper/85 uppercase backdrop-blur-sm sm:text-[0.66rem]">
+                    <p className="mt-5 rounded-full border border-paper/25 bg-night/70 px-4 py-2 font-mono text-sm tracking-[0.14em] text-paper/85 uppercase backdrop-blur-sm sm:text-sm">
                       Play film · under a minute
                     </p>
                   </div>
@@ -148,7 +148,7 @@ export default function LandingFilm() {
               </div>
             </div>
 
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 font-mono text-[0.6rem] tracking-[0.14em] text-paper/50 uppercase sm:mt-6 sm:text-[0.66rem]">
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 font-mono text-sm tracking-[0.14em] text-paper/50 uppercase sm:mt-6 sm:text-sm">
               <span>AutoAd, start to finish</span>
               <span className="flex items-center gap-2 text-mint/80">
                 <span

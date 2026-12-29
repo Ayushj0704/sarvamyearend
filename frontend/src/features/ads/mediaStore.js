@@ -13,6 +13,7 @@ export const MEDIA_KINDS = Object.freeze({
   voiceover: 'voiceover',
   video: 'video',
   finalImage: 'final-image',
+  aiPoster: 'ai-poster',
 })
 
 const dbPromises = new WeakMap()

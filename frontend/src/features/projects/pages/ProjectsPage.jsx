@@ -46,15 +46,16 @@ function ProjectsPage({ projects }) {
 
   return (
     <div>
-      <section className="flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
-        <div className="max-w-2xl">
+      <section className="ui-editorial-hero ui-card-accent flex flex-col gap-7 p-6 sm:p-9 lg:flex-row lg:items-end lg:justify-between lg:p-11">
+        <div className="max-w-3xl">
           <p className="ui-kicker">Your projects</p>
-          <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance text-ink sm:text-5xl">
+          <h1 className="mt-4 font-editorial text-[clamp(3.2rem,7.2vw,6.2rem)] leading-[0.86] tracking-[-0.04em] text-balance text-ink">
             What are you promoting?
           </h1>
-          <p className="mt-4 max-w-xl text-base leading-relaxed text-pretty text-ink-soft sm:text-lg">
+          <p className="mt-5 max-w-2xl text-base leading-relaxed text-pretty text-ink-soft sm:text-lg">
             Keep each business in its own project. Set it up once, and every ad
-            uses the details you saved.
+            uses the details you saved, from ideas and copy to AI posters and
+            beta videos.
           </p>
           {hasProjects ? (
             <div className="mt-5 flex flex-wrap items-center gap-2">
@@ -64,6 +65,7 @@ function ProjectsPage({ projects }) {
               <span className="ui-tag">
                 {totalAds} saved {totalAds === 1 ? 'ad' : 'ads'}
               </span>
+              <span className="ui-tag">AI visuals with Treg</span>
             </div>
           ) : null}
         </div>
@@ -71,7 +73,7 @@ function ProjectsPage({ projects }) {
         {hasProjects ? (
           <AppLink
             to="/projects/new"
-            className="ui-primary inline-flex min-h-12 shrink-0 items-center justify-center gap-2 self-start rounded-full px-6 py-3 text-base font-semibold sm:self-auto"
+            className="ui-primary inline-flex min-h-12 shrink-0 items-center justify-center gap-2 self-start rounded-full px-6 py-3 text-base font-semibold lg:self-auto"
           >
             <PlusIcon />
             New project
@@ -91,14 +93,14 @@ function ProjectsPage({ projects }) {
               >
                 <AppLink
                   to={`/projects/${encodeURIComponent(project.id)}`}
-                  className="group ui-card ui-card-accent ui-card-hover flex h-full flex-col rounded-2xl border border-ink/12 bg-white p-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt sm:p-6"
+                  className="group ui-card ui-card-accent ui-card-hover ui-project-card flex h-full flex-col rounded-3xl border border-ink/12 bg-white p-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt sm:p-7"
                 >
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex min-w-0 items-center gap-3.5">
                       <span className="ui-avatar" aria-hidden="true">
                         {projectInitials(project.profile.businessName)}
                       </span>
-                      <h2 className="text-xl font-semibold tracking-tight break-words text-ink">
+                      <h2 className="font-editorial text-3xl leading-[0.95] tracking-[-0.025em] break-words text-ink">
                         {project.profile.businessName}
                       </h2>
                     </div>
@@ -109,7 +111,7 @@ function ProjectsPage({ projects }) {
                     </span>
                   </div>
 
-                  <p className="mt-4 line-clamp-3 text-sm leading-relaxed text-ink-soft">
+                  <p className="mt-4 line-clamp-3 text-base leading-relaxed text-ink-soft">
                     {project.profile.products}
                   </p>
 
@@ -132,7 +134,7 @@ function ProjectsPage({ projects }) {
           <div className="ui-dropzone-icon mx-auto">
             <PlusIcon className="h-5 w-5" />
           </div>
-          <h2 className="mt-5 text-xl font-semibold tracking-tight text-ink">
+          <h2 className="mt-5 font-editorial text-4xl leading-none tracking-[-0.025em] text-ink">
             Create your first project
           </h2>
           <p className="mx-auto mt-2 max-w-md text-base leading-relaxed text-ink-soft">

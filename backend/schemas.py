@@ -401,3 +401,100 @@ class CanvaDesignResponse(StrictModel):
     asset_id: str = Field(default="", max_length=160)
     fallback: bool = False
     message: str = Field(default="", max_length=500)
+
+
+class AiPosterRequest(StrictModel):
+    business_name: str = Field(min_length=1, max_length=80)
+    products: str = Field(default="", max_length=1200)
+    prices: str = Field(default="", max_length=500)
+    tone: Tone = "friendly"
+    language: LanguageCode = "en"
+    occasion: str = Field(default="", max_length=500)
+    headline: str = Field(min_length=1, max_length=160)
+    subheadline: str = Field(default="", max_length=240)
+    cta: str = Field(default="", max_length=120)
+    palette: Literal["cobalt", "mint", "amber", "rose", "forest"] = "cobalt"
+    poster_layout: Literal["poster", "frame", "split"] = "poster"
+    product_link: str = Field(default="", max_length=500)
+    product_insights: str = Field(default="", max_length=2000)
+    social_context: str = Field(default="", max_length=1200)
+    project_id: str = Field(default="", max_length=120)
+    ad_id: str = Field(default="", max_length=120)
+    route: str = Field(default="", max_length=120)
+    idempotency_key: str = Field(default="", max_length=120)
+
+    @field_validator(
+        "business_name",
+        "products",
+        "prices",
+        "occasion",
+        "headline",
+        "subheadline",
+        "cta",
+        "product_link",
+        "product_insights",
+        "social_context",
+        "project_id",
+        "ad_id",
+        "route",
+        "idempotency_key",
+    )
+    @classmethod
+    def strip_fields(cls, value: str) -> str:
+        return value.strip()
+
+
+class AiPosterResponse(StrictModel):
+    ok: bool = True
+    status: Literal["completed", "failed"] = "completed"
+    image_base64: str = ""
+    mime_type: str = "image/png"
+    prompt: str = ""
+    route: str = ""
+    call_id: str = ""
+    cost_micro: int = 0
+    media_path: str = ""
+    storage: str = "inline"
+    message: str = ""
+
+
+class WorkspaceResponse(StrictModel):
+    workspace_id: str
+    store: dict = Field(default_factory=dict)
+    persisted: bool = False
+    message: str = ""
+
+
+class WorkspaceSaveRequest(StrictModel):
+    store: dict = Field(default_factory=dict)
+
+
+class AiStatusResponse(StrictModel):
+    treg_configured: bool = False
+    supabase_configured: bool = False
+    database_configured: bool = False
+    image_model: str = ""
+    image_retry_model: str = ""
+    image_retry_alt_model: str = ""
+    media_bucket: str = ""
+    message: str = ""
+
+
+class LinkContextRequest(StrictModel):
+    url: str = Field(min_length=1, max_length=500)
+
+    @field_validator("url")
+    @classmethod
+    def strip_url(cls, value: str) -> str:
+        return value.strip()
+
+
+class LinkContextResponse(StrictModel):
+    url: str = ""
+    title: str = ""
+    description: str = ""
+    context_text: str = ""
+    call_id: str = ""
+    cost_micro: int = 0
+    source: str = "treg"
+    message: str = ""

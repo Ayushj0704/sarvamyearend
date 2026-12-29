@@ -1,9 +1,10 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import AppShell from '../components/AppShell.jsx'
 import Notice from '../components/Notice.jsx'
 import NewAdPage from '../features/ads/pages/NewAdPage.jsx'
 import SavedAdPage from '../features/ads/pages/SavedAdPage.jsx'
 import LandingPage from '../features/landing/LandingPage.jsx'
+import { normalizeStore } from '../features/projects/model.js'
 import ProjectFormPage from '../features/projects/pages/ProjectFormPage.jsx'
 import ProjectPage from '../features/projects/pages/ProjectPage.jsx'
 import ProjectsPage from '../features/projects/pages/ProjectsPage.jsx'
@@ -13,6 +14,10 @@ import {
   listProjects,
 } from '../features/projects/operations.js'
 import { loadStore, saveStore } from '../features/projects/storage.js'
+import {
+  fetchCloudWorkspace,
+  saveCloudWorkspace,
+} from '../features/projects/workspaceSync.js'
 import NotFoundPage from '../pages/NotFoundPage.jsx'
 import { RouterProvider } from './router.jsx'
 import { useRouter } from './router-context.js'
@@ -37,14 +42,135 @@ function AutoAdApp() {
       dismissible: loadResult.status !== 'unavailable',
     }
   })
+  const storeRef = useRef(store)
+  const cloudTimerRef = useRef(null)
+  const localChangedRef = useRef(false)
+  const cloudNoticeShownRef = useRef(false)
 
-  const saveStoreChange = useCallback((nextStore) => {
-    const result = saveStore(nextStore)
-    if (!result.ok) return result
-    setStore(nextStore)
-    setBanner(null)
-    return result
+  useEffect(() => {
+    storeRef.current = store
+  }, [store])
+
+  const showCloudNotice = useCallback((message) => {
+    if (!message || cloudNoticeShownRef.current) return
+    cloudNoticeShownRef.current = true
+    setBanner({
+      tone: 'info',
+      message,
+      dismissible: true,
+    })
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const controller = new AbortController()
+    const hydrate = async () => {
+      try {
+        const cloud = await fetchCloudWorkspace({ signal: controller.signal })
+        if (cancelled) return
+        const cloudStore = cloud?.store
+        const cloudProjects = Array.isArray(cloudStore?.projects)
+          ? cloudStore.projects
+          : []
+        if (cloud?.persisted && cloudProjects.length > 0) {
+          if (localChangedRef.current) {
+            try {
+              const result = await saveCloudWorkspace(storeRef.current)
+              if (result?.persisted === false) {
+                showCloudNotice(
+                  result.message ||
+                    'Saved on this device. Private cloud sync is unavailable right now.',
+                )
+              } else if (result?.persisted) {
+                cloudNoticeShownRef.current = false
+              }
+            } catch {
+              // Keep local work; the next edit will try syncing again.
+            }
+            return
+          }
+          const normalized = normalizeStore(cloudStore)
+          if (normalized && !normalized.changed) {
+            const current = JSON.stringify(storeRef.current)
+            const remote = JSON.stringify(normalized.store)
+            if (remote !== current) {
+              const saved = saveStore(normalized.store)
+              if (saved.ok) {
+                setStore(normalized.store)
+                storeRef.current = normalized.store
+                setBanner({
+                  tone: 'info',
+                  message: 'Workspace loaded from private cloud sync.',
+                  dismissible: true,
+                })
+              }
+            }
+          }
+        } else if (storeRef.current?.projects?.length) {
+          const result = await saveCloudWorkspace(storeRef.current)
+          if (result?.persisted === false) {
+            showCloudNotice(
+              result.message ||
+                'Workspace sync is unavailable. Local work is still saved on this device.',
+            )
+          } else if (result?.persisted) {
+            cloudNoticeShownRef.current = false
+          }
+        } else if (
+          cloud?.persisted === false &&
+          cloud?.message &&
+          /not configured|unavailable/i.test(cloud.message)
+        ) {
+          showCloudNotice(cloud.message)
+        }
+      } catch {
+        // Local storage remains the reliable fallback when sync is offline.
+      }
+    }
+    hydrate()
+    return () => {
+      cancelled = true
+      controller.abort()
+      if (cloudTimerRef.current) window.clearTimeout(cloudTimerRef.current)
+    }
+  }, [showCloudNotice])
+
+  const queueCloudSave = useCallback((nextStore) => {
+    if (cloudTimerRef.current) window.clearTimeout(cloudTimerRef.current)
+    cloudTimerRef.current = window.setTimeout(async () => {
+      try {
+        const result = await saveCloudWorkspace(nextStore)
+        if (result && result.persisted === false) {
+          showCloudNotice(
+            result.message ||
+              'Saved on this device. Private cloud sync is unavailable right now.',
+          )
+          return
+        }
+        if (result?.persisted) cloudNoticeShownRef.current = false
+      } catch {
+        setBanner({
+          tone: 'warning',
+          message:
+            'Saved on this device. Private cloud sync is unavailable right now.',
+          dismissible: true,
+        })
+      }
+    }, 600)
+  }, [showCloudNotice])
+
+  const saveStoreChange = useCallback(
+    (nextStore) => {
+      const result = saveStore(nextStore)
+      if (!result.ok) return result
+      localChangedRef.current = true
+      setStore(nextStore)
+      setBanner(null)
+      queueCloudSave(nextStore)
+      return result
+    },
+    [queueCloudSave],
+  )
 
   let page
   let variant = 'app'

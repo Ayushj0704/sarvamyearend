@@ -133,7 +133,7 @@ export default function BrandSplashPage({ onReveal, onFinish }) {
       </div>
 
       <div className="brand-splash-content">
-        <div className="flex flex-wrap items-center justify-between gap-3 font-mono text-[0.6rem] tracking-[0.16em] text-paper/60 uppercase sm:text-[0.66rem]">
+        <div className="flex flex-wrap items-center justify-between gap-3 font-mono text-sm tracking-[0.16em] text-paper/60 uppercase sm:text-sm">
           <span className="flex items-center gap-2.5">
             <span className="h-1.5 w-1.5 rounded-full bg-mint" />
             Welcome to AutoAd
@@ -193,7 +193,7 @@ export default function BrandSplashPage({ onReveal, onFinish }) {
                 </span>
               ))}
             </div>
-            <p className="brand-splash-tagline relative mt-2 font-mono text-[0.6rem] tracking-[0.2em] text-mint uppercase sm:text-[0.68rem]">
+            <p className="brand-splash-tagline relative mt-2 font-mono text-sm tracking-[0.2em] text-mint uppercase sm:text-sm">
               Say the occasion. Get the ad.
             </p>
             <div className="brand-splash-bars relative mt-7 flex h-7 items-end gap-1.5" aria-hidden="true">
@@ -213,7 +213,7 @@ export default function BrandSplashPage({ onReveal, onFinish }) {
             aria-label={`Loading ${count} percent`}
           >
             {String(count).padStart(3, '0')}
-            <span className="ml-2 font-mono text-xs tracking-[0.12em] text-mint/80">
+            <span className="ml-2 font-mono text-sm tracking-[0.12em] text-mint/80">
               / 100
             </span>
           </p>
@@ -223,7 +223,7 @@ export default function BrandSplashPage({ onReveal, onFinish }) {
               event.stopPropagation()
               skip()
             }}
-            className="mb-1 inline-flex min-h-11 items-center rounded-full border border-paper/25 px-4 py-2 font-mono text-[0.62rem] tracking-[0.12em] text-paper/75 uppercase transition-colors hover:border-mint hover:text-mint focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-mint"
+            className="mb-1 inline-flex min-h-11 items-center rounded-full border border-paper/25 px-4 py-2 font-mono text-sm tracking-[0.12em] text-paper/75 uppercase transition-colors hover:border-mint hover:text-mint focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-mint"
           >
             Skip intro
           </button>

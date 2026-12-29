@@ -170,14 +170,14 @@ function VoiceoverPanel({
       </div>
       <p className="mt-2 text-base leading-relaxed text-ink-soft">
         {supportsVoiceover(language)
-          ? `Create the spoken version in ${getLanguageLabel(language)}. This audio is used as the soundtrack of your motion video.`
+          ? `Create the spoken version in ${getLanguageLabel(language)}. This audio is used as the soundtrack of your beta video.`
           : `${getLanguageLabel(language)} is supported for ad text and recorded voice input. Generated voiceover audio is not available yet.`}
       </p>
 
       {!supportsVoiceover(language) ? (
         <div className="mt-4">
           <Notice tone="info">
-            Voiceover audio is not available for Maithili yet. Sarvam Bulbul currently supports 11 languages, while Maithili ad text and recorded voice input are still available. You can still create a silent motion video.
+            Voiceover audio is not available for Maithili yet. Sarvam Bulbul currently supports 11 languages, while Maithili ad text and recorded voice input are still available. You can still create a silent beta video.
           </Notice>
         </div>
       ) : voiceover.status === 'ready' && voiceover.url ? (

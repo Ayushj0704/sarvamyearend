@@ -46,7 +46,7 @@ function ProjectFormPage({ mode, project, store, onSaveStore, onSaved }) {
     : '/projects'
 
   return (
-    <div className="max-w-2xl">
+    <div className="max-w-6xl">
       <AppLink
         to={backTo}
         className="ui-quiet-link inline-flex items-center gap-1.5 rounded-lg text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt"
@@ -55,28 +55,39 @@ function ProjectFormPage({ mode, project, store, onSaveStore, onSaved }) {
         {isEdit ? 'Back to project' : 'All projects'}
       </AppLink>
 
-      <header className="mt-5">
-        <p className="ui-kicker">
-          {isEdit ? 'Edit profile' : 'New project'}
-        </p>
-        <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance text-ink sm:text-4xl">
-          {isEdit ? 'Edit project profile' : 'Create a project'}
-        </h1>
-        <p className="mt-3 max-w-xl text-base leading-relaxed text-ink-soft">
-          {isEdit
-            ? 'Update your business details. Future ads will use these saved details.'
-            : 'Tell AutoAd about your business once. Every ad you make will use these details automatically.'}
-        </p>
-      </header>
+      <div className="mt-6 grid items-start gap-8 lg:grid-cols-[minmax(0,0.7fr)_minmax(0,1.3fr)]">
+        <header className="ui-edit-intro lg:sticky lg:top-28">
+          <p className="ui-kicker">
+            {isEdit ? 'Edit profile' : 'New project'}
+          </p>
+          <h1 className="mt-3 font-editorial text-[clamp(2.8rem,5.4vw,4.8rem)] leading-[0.92] tracking-[-0.03em] text-balance text-ink">
+            {isEdit ? 'Edit project profile' : 'Create a project'}
+          </h1>
+          <p className="mt-4 max-w-lg text-base leading-relaxed text-pretty text-ink-soft sm:text-lg">
+            {isEdit
+              ? 'Update your business details. Future ads will use these saved details.'
+              : 'Tell AutoAd about your business once. Every ad you make will use these details automatically.'}
+          </p>
+          <div className="mt-5 flex flex-wrap gap-2">
+            <span className="ui-tag ui-tag-solid">Saved facts ground every ad</span>
+            <span className="ui-tag">Optional product and social links</span>
+          </div>
+          <p className="mt-4 max-w-md rounded-2xl border border-ink/10 bg-paper-light/65 p-4 text-sm leading-relaxed text-ink-soft">
+            The app interface stays in English. The ad language you choose here
+            applies to generated ad copy, ideas, scripts and voiceover, not to
+            the app controls.
+          </p>
+        </header>
 
-      <div className="ui-card ui-card-accent mt-8 rounded-2xl border border-ink/12 bg-white p-5 shadow-sm sm:p-8">
-        <ProjectForm
-          initialProfile={isEdit ? project.profile : createEmptyProfile()}
-          submitLabel={isEdit ? 'Save changes' : 'Save project'}
-          cancelTo={backTo}
-          onSubmit={handleSubmit}
-          submitError={saveError}
-        />
+        <div className="ui-card ui-card-accent rounded-3xl border border-ink/12 bg-white p-5 shadow-sm sm:p-8">
+          <ProjectForm
+            initialProfile={isEdit ? project.profile : createEmptyProfile()}
+            submitLabel={isEdit ? 'Save changes' : 'Save project'}
+            cancelTo={backTo}
+            onSubmit={handleSubmit}
+            submitError={saveError}
+          />
+        </div>
       </div>
     </div>
   )
