@@ -315,6 +315,7 @@ test('Canva API helpers call the expected routes and multipart shapes', async ()
     assert.equal(status.video_template_configured, true)
     assert.equal(calls[0].url, '/api/canva/status')
     assert.equal(calls[0].options.method, 'GET')
+    assert.equal(calls[0].options.cache, 'no-store')
 
     const connect = await startCanvaConnect({ returnTo: '/projects/p1/ads/a1' })
     assert.match(connect.authorize_url, /canva\.com/)

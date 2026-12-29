@@ -44,6 +44,8 @@ finished poster image. Nothing is posted automatically.*
 - Fill in business details: `Meera Candles`, products
   `Hand-poured soy candles in jasmine and sandalwood.`, optional prices
   `Gift set 899; single candle 349`, tone `Festive & lively`, output language `English`.
+- Optional: upload the business logo under **Business basics**. It is stored with the
+  project and attached to AI poster requests as the brand mark.
 - Optional: paste a public product link and click **Read with Treg** to fill editable
   product details, then review the fields before saving. Mention that social links and
   manual social insights stay owner-provided context.
@@ -86,7 +88,9 @@ several grounded angles and writes copy without inventing prices, claims or urge
   the explicit user-triggered retry options for alternate configured Treg routes, or the
   manual prompt copy and open-ChatGPT-or-Gemini escape hatch.
 - Point out that generated posters save to private Supabase storage when configured and
-  otherwise stay inline with an honest message. There is no local poster renderer.
+  otherwise stay inline with an honest message. There is no local poster renderer. When
+  the project has a business logo, the poster request attaches it as a private reference
+  image on routes that support one.
 - Click **Create beta video** to compose a basic 9:16 MP4 from the AI poster with the
   optional voiceover. Point out the `Beta · Pre-release` label and explain it is still
   under development.

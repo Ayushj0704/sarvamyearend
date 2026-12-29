@@ -23,6 +23,13 @@ import {
   loadStore,
   saveStore,
 } from '../src/features/projects/storage.js'
+import {
+  LOGO_DATA_URL_LIMIT,
+  fitLogoDimensions,
+  isValidLogoDataUrl,
+  logoFileError,
+  normalizeLogoDataUrl,
+} from '../src/features/projects/logo.js'
 
 const VALID_PROFILE = {
   businessName: '  Meera Candles ',
@@ -151,6 +158,74 @@ test('profile defaults and strict validation', () => {
     },
     socialInsights: createEmptySocialInsights(),
   })
+})
+
+test('project profile stores a validated optional logo and drops invalid ones', () => {
+  const logoDataUrl = 'data:image/png;base64,aGk='
+  const valid = validateProfile({ ...VALID_PROFILE, logoDataUrl: ` ${logoDataUrl} ` })
+  assert.equal(valid.valid, true)
+  assert.equal(valid.profile.logoDataUrl, logoDataUrl)
+
+  const invalid = validateProfile({
+    ...VALID_PROFILE,
+    logoDataUrl: 'data:image/svg+xml;base64,PHN2Zz4=',
+  })
+  assert.equal(invalid.valid, false)
+  assert.match(invalid.errors.logoDataUrl, /PNG, JPG or WebP/)
+
+  const project = createProject(
+    { ...VALID_PROFILE, logoDataUrl },
+    { id: 'prj_logo', now: '2026-02-01T09:30:00.000Z' },
+  )
+  const saved = normalizeStore(
+    { version: DATA_VERSION, projects: [project] },
+    { now: '2026-06-01T00:00:00.000Z' },
+  )
+  assert.equal(saved.changed, false)
+  assert.equal(saved.store.projects[0].profile.logoDataUrl, logoDataUrl)
+
+  const damaged = {
+    version: DATA_VERSION,
+    projects: [
+      {
+        ...project,
+        profile: { ...project.profile, logoDataUrl: 'data:image/svg+xml;base64,PHN2Zz4=' },
+      },
+    ],
+  }
+  const repaired = normalizeStore(damaged, { now: '2026-06-01T00:00:00.000Z' })
+  assert.equal(repaired.changed, true)
+  assert.equal('logoDataUrl' in repaired.store.projects[0].profile, false)
+})
+
+test('logo helpers validate compact image data URLs and file limits', () => {
+  const valid = 'data:image/webp;base64,aGk='
+  assert.equal(isValidLogoDataUrl(valid), true)
+  assert.equal(isValidLogoDataUrl('data:image/svg+xml;base64,aGk='), false)
+  assert.equal(
+    isValidLogoDataUrl(`data:image/png;base64,${'a'.repeat(LOGO_DATA_URL_LIMIT)}`),
+    false,
+  )
+  assert.equal(normalizeLogoDataUrl(`  ${valid}  `), valid)
+  assert.equal(normalizeLogoDataUrl('not-a-logo'), '')
+  assert.deepEqual(fitLogoDimensions(1024, 512, 512), {
+    width: 512,
+    height: 256,
+  })
+  assert.deepEqual(fitLogoDimensions(100, 50, 512), {
+    width: 100,
+    height: 50,
+  })
+  assert.equal(fitLogoDimensions(0, 100, 512), null)
+  assert.match(
+    logoFileError({ type: 'image/svg+xml', size: 100 }),
+    /PNG, JPG or WebP/,
+  )
+  assert.match(
+    logoFileError({ type: 'image/png', size: 6 * 1024 * 1024 }),
+    /under 5 MB/,
+  )
+  assert.equal(logoFileError({ type: 'image/jpeg', size: 2048 }), '')
 })
 
 test('supported languages cover English, Hindi and the other Sarvam languages', () => {

@@ -80,8 +80,8 @@ export function buildCanvaVideoSpec({ ad, profile } = {}) {
   }
 }
 
-export async function requestCanvaStatus({ signal } = {}) {
-  return apiRequest('/api/canva/status', { signal })
+export async function requestCanvaStatus({ signal, cache = 'no-store' } = {}) {
+  return apiRequest('/api/canva/status', { signal, cache })
 }
 
 export async function startCanvaConnect({

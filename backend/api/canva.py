@@ -54,14 +54,6 @@ SESSION_COOKIE_MAX_AGE = 30 * 24 * 60 * 60
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 
 
-def _is_loopback_host(host: str) -> bool:
-    normalized = str(host or "").strip().lower().strip("[]")
-    return (
-        normalized in ("localhost", "127.0.0.1", "::1")
-        or normalized.endswith(".localhost")
-    )
-
-
 def _request_is_https(request: Request) -> bool:
     forwarded = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
     if forwarded:
@@ -70,17 +62,15 @@ def _request_is_https(request: Request) -> bool:
 
 
 def _cookie_secure(request: Request) -> bool:
-    https = _request_is_https(request)
+    # Secure cookies are rejected by browsers on plain HTTP, including LAN
+    # hosts, not only loopback. Only set Secure on HTTPS requests so local
+    # sign-in works on localhost, 127.0.0.1 and private network addresses.
+    if not _request_is_https(request):
+        return False
     override = os.getenv("CANVA_COOKIE_SECURE", "").strip().lower()
     if override in ("0", "false", "no", "off"):
         return False
-    if override in ("1", "true", "yes", "on"):
-        # Browsers reject Secure cookies on plain HTTP loopback, which breaks
-        # local Canva sign-in even when a deployment-oriented env flag is set.
-        if not https and _is_loopback_host(request.url.hostname or ""):
-            return False
-        return True
-    return https
+    return True
 
 
 def _set_cookie(
@@ -234,7 +224,7 @@ def _json_response(
     session: dict | None = None,
     refreshed: bool = False,
 ) -> JSONResponse:
-    response = JSONResponse(payload)
+    response = JSONResponse(payload, headers={"Cache-Control": "no-store"})
     _attach_session(response, request, config, session, refreshed)
     return response
 
@@ -286,7 +276,10 @@ def _status_payload(request: Request, config: CanvaConfig) -> dict[str, Any]:
 @router.get("/status", response_model=CanvaStatusResponse)
 def canva_status(request: Request) -> JSONResponse:
     config = get_canva_config()
-    return JSONResponse(_status_payload(request, config))
+    return JSONResponse(
+        _status_payload(request, config),
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 def _oauth_start_values(
@@ -325,7 +318,8 @@ def canva_oauth_start(
         {
             "authorize_url": authorize_url,
             "start_url": build_oauth_start_url(config, return_to),
-        }
+        },
+        headers={"Cache-Control": "no-store"},
     )
     _set_cookie(response, request, OAUTH_COOKIE, cookie, OAUTH_COOKIE_MAX_AGE)
     return response
@@ -422,7 +416,9 @@ def canva_oauth_callback(
         client.close()
 
     target = append_query(return_to, canva="connected")
-    response = RedirectResponse(target, status_code=302)
+    response = RedirectResponse(
+        target, status_code=302, headers={"Cache-Control": "no-store"}
+    )
     _set_cookie(
         response,
         request,
@@ -437,7 +433,9 @@ def canva_oauth_callback(
 @router.post("/disconnect")
 def canva_disconnect(request: Request) -> JSONResponse:
     config = get_canva_config()
-    response = JSONResponse({"connected": False})
+    response = JSONResponse(
+        {"connected": False}, headers={"Cache-Control": "no-store"}
+    )
     if config.token_secret:
         _clear_cookie(response, request, SESSION_COOKIE)
         _clear_cookie(response, request, OAUTH_COOKIE)

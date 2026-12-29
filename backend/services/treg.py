@@ -386,16 +386,21 @@ class TregClient:
         self,
         *,
         feature: str,
-        idempotency_key: str,
+        idempotency_key: str = "",
         max_cost_usd: str | None = None,
     ) -> dict[str, str]:
-        return {
+        headers = {
             "X-Treg-Token": self.config.token,
             "X-Treg-Meta": safe_meta(feature),
             "X-Treg-Route-Max-Cost": max_cost_usd or self.config.max_cost_usd,
-            "Idempotency-Key": idempotency_key,
             "Accept": "application/json",
         }
+        # Idempotency-Key scopes the original POST body. Reusing it on the
+        # follow-up poll GET makes Treg treat that poll as a conflicting
+        # request, so only send it on the request that creates the job.
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
+        return headers
 
     def _call(
         self,
@@ -403,7 +408,7 @@ class TregClient:
         route: str,
         *,
         feature: str,
-        idempotency_key: str,
+        idempotency_key: str = "",
         json_body: dict[str, Any] | None = None,
         params: dict[str, Any] | None = None,
         max_cost_usd: str | None = None,
@@ -466,7 +471,6 @@ class TregClient:
         task_id: str,
         *,
         feature: str,
-        idempotency_key: str,
     ) -> tuple[Any, httpx.Headers]:
         poll_route = (
             REAPI_TASK_ROUTE
@@ -479,7 +483,6 @@ class TregClient:
                 "GET",
                 poll_route,
                 feature=f"{feature}-poll",
-                idempotency_key=idempotency_key,
                 params={"id": task_id},
                 max_cost_usd="0",
             )
@@ -640,7 +643,6 @@ class TregClient:
                 primary,
                 task_id,
                 feature=feature,
-                idempotency_key=key,
             )
             call_id = _pick_call_id(poll_headers, payload) or call_id
             cost_micro = max(cost_micro, _pick_cost_micro(poll_headers, payload))

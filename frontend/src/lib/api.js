@@ -36,7 +36,7 @@ async function readErrorMessage(response) {
  */
 export async function apiRequest(
   path,
-  { method = 'GET', body, headers, signal } = {},
+  { method = 'GET', body, headers, signal, cache } = {},
 ) {
   const isFormData =
     typeof FormData !== 'undefined' && body instanceof FormData
@@ -57,6 +57,7 @@ export async function apiRequest(
           : isFormData
             ? body
             : JSON.stringify(body),
+      ...(cache ? { cache } : {}),
       signal,
     })
   } catch (error) {

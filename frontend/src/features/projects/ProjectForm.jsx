@@ -5,6 +5,7 @@ import Spinner from '../../components/Spinner.jsx'
 import { ApiError } from '../../lib/api.js'
 import { requestLinkPreview, requestSocialPreview } from '../ads/api.js'
 import { requestLinkContext } from '../ads/aiStudioApi.js'
+import { LOGO_ACCEPT, prepareLogoFile } from './logo.js'
 import {
   LANGUAGES,
   PROFILE_LIMITS,
@@ -78,6 +79,47 @@ function ProjectForm({
   const [isReadingTreg, setIsReadingTreg] = useState(false)
   const [socialBusy, setSocialBusy] = useState('')
   const [socialFeedback, setSocialFeedback] = useState({})
+  const [logoBusy, setLogoBusy] = useState(false)
+
+  function clearFieldError(name) {
+    if (!errors[name]) return
+    setErrors((current) => {
+      const next = { ...current }
+      delete next[name]
+      return next
+    })
+  }
+
+  async function handleLogoChange(event) {
+    const input = event.currentTarget
+    const file = input.files?.[0]
+    input.value = ''
+    if (!file) return
+    clearFieldError('logoDataUrl')
+    setLogoBusy(true)
+    try {
+      const logoDataUrl = await prepareLogoFile(file)
+      if (!mountedRef.current) return
+      setValues((current) => ({ ...current, logoDataUrl }))
+    } catch (caught) {
+      if (!mountedRef.current) return
+      setErrors((current) => ({
+        ...current,
+        logoDataUrl:
+          caught instanceof Error && caught.message
+            ? caught.message
+            : 'Could not prepare that logo. Choose a smaller PNG, JPG or WebP image.',
+      }))
+    } finally {
+      if (mountedRef.current) setLogoBusy(false)
+    }
+  }
+
+  function handleRemoveLogo() {
+    if (logoBusy) return
+    setValues((current) => ({ ...current, logoDataUrl: '' }))
+    clearFieldError('logoDataUrl')
+  }
 
   function handleChange(event) {
     const { name, value } = event.target
@@ -380,6 +422,7 @@ function ProjectForm({
 
   function handleSubmit(event) {
     event.preventDefault()
+    if (logoBusy) return
     const check = validateProfile(values)
     if (!check.valid) {
       setErrors(check.errors)
@@ -437,6 +480,70 @@ function ProjectForm({
         />
         <FieldError id={errorId('businessName')}>
           {errors.businessName}
+        </FieldError>
+      </div>
+
+      <div>
+        <p className="block text-sm font-semibold text-ink">
+          Business logo{' '}
+          <span className="font-normal text-ink-soft/80">(optional)</span>
+        </p>
+        <p id={helpId('logoDataUrl')} className="mt-1 text-sm text-ink-soft">
+          Add your logo once. AutoAd uses it as the brand mark on AI posters.
+        </p>
+        <div className="mt-3 flex flex-col gap-3 rounded-2xl border border-ink/10 bg-paper-light/55 p-3.5 sm:flex-row sm:items-center">
+          <div className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-xl border border-ink/10 bg-white">
+            {values.logoDataUrl ? (
+              <img
+                src={values.logoDataUrl}
+                alt="Business logo preview"
+                className="h-full w-full object-contain p-2"
+              />
+            ) : (
+              <span className="text-sm text-ink-soft/75">No logo</span>
+            )}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <label className="inline-flex min-h-11 cursor-pointer items-center justify-center gap-2 rounded-full border border-ink/15 bg-white px-5 py-2.5 text-sm font-semibold text-ink transition-colors hover:bg-paper-light focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-cobalt">
+                <input
+                  id={fieldId('logoDataUrl')}
+                  name="logoDataUrl"
+                  type="file"
+                  accept={LOGO_ACCEPT}
+                  onChange={handleLogoChange}
+                  disabled={logoBusy}
+                  aria-invalid={errors.logoDataUrl ? 'true' : undefined}
+                  aria-describedby={describedBy('logoDataUrl')}
+                  className="sr-only"
+                />
+                {logoBusy ? <Spinner className="h-4 w-4" /> : null}
+                {logoBusy
+                  ? 'Preparing logo...'
+                  : values.logoDataUrl
+                    ? 'Replace logo'
+                    : 'Upload logo'}
+              </label>
+              {values.logoDataUrl ? (
+                <button
+                  type="button"
+                  onClick={handleRemoveLogo}
+                  disabled={logoBusy}
+                  className="inline-flex min-h-11 items-center justify-center rounded-full px-4 py-2.5 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  Remove logo
+                </button>
+              ) : null}
+            </div>
+            <p className="mt-2 text-sm leading-relaxed text-ink-soft">
+              PNG, JPG or WebP up to 5 MB. AutoAd stores the logo with this
+              project and attaches it as a private, short-lived reference when
+              you generate an AI poster.
+            </p>
+          </div>
+        </div>
+        <FieldError id={errorId('logoDataUrl')}>
+          {errors.logoDataUrl}
         </FieldError>
       </div>
 
@@ -884,9 +991,10 @@ function ProjectForm({
         </AppLink>
         <button
           type="submit"
-          className="ui-primary inline-flex min-h-12 cursor-pointer items-center justify-center rounded-full px-7 py-3 text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt"
+          disabled={logoBusy}
+          className="ui-primary inline-flex min-h-12 cursor-pointer items-center justify-center rounded-full px-7 py-3 text-base font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-wait disabled:opacity-60"
         >
-          {submitLabel}
+          {logoBusy ? 'Preparing logo...' : submitLabel}
         </button>
       </div>
     </form>

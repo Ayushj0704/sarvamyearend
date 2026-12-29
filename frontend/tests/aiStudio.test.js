@@ -63,6 +63,7 @@ test('AI poster payload keeps ad language, direction and grounded context', () =
   assert.match(body.social_context, /Diwali gift wrapping/)
   assert.equal(body.route, '')
   assert.equal(body.idempotency_key, 'poster-click-123456')
+  assert.equal(body.logo_data_url, '')
 
   const retry = buildAiPosterBody({
     ad: AD,
@@ -70,6 +71,27 @@ test('AI poster payload keeps ad language, direction and grounded context', () =
     route: 'replicate.image-gen.flux-schnell',
   })
   assert.equal(retry.route, 'replicate.image-gen.flux-schnell')
+})
+
+test('AI poster payload sends a valid project logo and rejects invalid logo data', () => {
+  const logoDataUrl = 'data:image/png;base64,aGk='
+  const body = buildAiPosterBody({
+    ad: AD,
+    profile: { ...PROFILE, logoDataUrl },
+  })
+  assert.equal(body.logo_data_url, logoDataUrl)
+
+  const invalid = buildAiPosterBody({
+    ad: AD,
+    profile: { ...PROFILE, logoDataUrl: 'data:image/svg+xml;base64,aGk=' },
+  })
+  assert.equal(invalid.logo_data_url, '')
+
+  const prompt = buildLocalPosterPrompt({
+    ad: AD,
+    profile: { ...PROFILE, logoDataUrl },
+  })
+  assert.match(prompt, /Brand logo: attach the uploaded business logo/)
 })
 
 test('local poster prompt includes exact copy, language and no-invention rules', () => {

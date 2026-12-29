@@ -62,6 +62,10 @@ complete social post, without inventing prices, discounts, claims or urgency.
     ceiling can be raised independently without raising every route.
   - A local prompt copy and an optional open-ChatGPT-or-Gemini fallback are available for
     manual generation. AutoAd never silently switches providers.
+  - An optional business logo can be uploaded while creating or editing a project. It is
+    stored with the project profile, then attached to the poster request as a temporary
+    private reference image for routes that accept one. The FLUX Schnell retry route does
+    not accept a logo reference, and the UI says so honestly when that route is used.
   - Poster text is requested in the project's ad language. Review spelling and offer
     details before posting, especially for languages outside English. Live poster text
     quality in English, Hindi and Maithili still needs paid Treg validation before making
@@ -86,7 +90,11 @@ complete social post, without inventing prices, discounts, claims or urgency.
   they download the real PNG or MP4 and copy the full post text, and never open the Canva
   homepage. When configured, `Connect Canva` starts official Canva OAuth with PKCE on
   the configured redirect URI origin so the sign-in cookie reaches the callback, and
-  keeps tokens in encrypted HttpOnly cookies. `Open in Canva` opens the returned
+  keeps tokens in encrypted HttpOnly cookies. Session cookies are only marked Secure on
+  HTTPS requests, so plain HTTP loopback and LAN hosts keep working locally, and the
+  status endpoint is served with no-store caching so a fresh connection shows at once.
+  A `Refresh Canva status` button re-checks the connection without signing in again.
+  `Open in Canva` opens the returned
   `edit_url` in a new tab. AI posters upload as the image layer in a new Canva design;
   editable text inside Canva requires configured Canva Brand Templates and is not
   recreated as local PPTX. Videos upload as a Canva asset. If Canva fails at any step,
@@ -146,8 +154,10 @@ must go through Treg.
 
 Treg requests use `POST https://treg.to/call/{endpoint_id}` with `X-Treg-Token`,
 `X-Treg-Meta`, `X-Treg-Route-Max-Cost` and `Idempotency-Key`. The route max cost header
-uses the configured ceiling for the selected image route. Image tasks poll with
-`GET /call/reapi.tasks.get?id=...`. The image download validates redirect targets and
+uses the configured ceiling for the selected image route. The `Idempotency-Key` is sent
+only on the POST that creates the image job. Image tasks then poll with
+`GET /call/reapi.tasks.get?id=...` without that key, because reusing the creation key on
+the poll conflicts with the original request. The image download validates redirect targets and
 rejects private, loopback, link-local, multicast, reserved and unspecified hosts.
 
 Generated media is uploaded to the private `autoad-media` bucket with the backend secret
@@ -335,13 +345,15 @@ npm run build
 
 Verified in this working tree:
 
-- Backend: 91 unittest tests pass, including mocked Treg poster and context calls,
-  route-specific cost caps, private Supabase upload, workspace cookie and fallback
-  behavior, beta video endpoints, Canva PNG image-layer handoff, Canva OAuth origin and
-  cookie handling, video autofill paths, Sarvam fixtures, SSRF protection and validation
-  flows.
-- Frontend: 100 Node tests pass, including AI studio API payloads, single-request and
-  no-retry behavior, status normalization, beta video upload handling and link context.
+- Backend: 97 unittest tests pass, including mocked Treg poster and context calls,
+  route-specific cost caps, poll requests without the creation idempotency key, project
+  logo reference upload and cleanup, private Supabase upload, workspace cookie and
+  fallback behavior, beta video endpoints, Canva PNG image-layer handoff, Canva OAuth
+  origin and cookie handling on HTTPS and plain HTTP hosts, video autofill paths,
+  Sarvam fixtures, SSRF protection and validation flows.
+- Frontend: 103 Node tests pass, including AI studio API payloads, single-request and
+  no-retry behavior, status normalization, beta video upload handling, link context and
+  project logo validation.
 - `npm run lint` passes with three existing React state-in-effect warnings, and
   `npm run build` succeeds; run both after every frontend change.
 - Earlier live Sarvam smoke checks covered one call per action for English and Hindi
@@ -363,6 +375,16 @@ Live link, demo video and team names are placeholders until deployment and recor
   but a small paid live test is still needed to validate poster text rendering in
   English, Hindi and Maithili before claiming quality support. Do not ship broken
   Maithili poster text.
+- **Cloudflare Workers AI image generation (evaluated, not configured):** the free tier
+  includes 10,000 Neurons per day per Cloudflare account, resetting at 00:00 UTC. At
+  current per-model rates that is roughly 80 to 96 one-megapixel FLUX.2 klein posters per
+  day shared across everyone using that account, not unlimited free generation. It could
+  be called from the Python backend over the Workers AI REST API with a backend-only
+  Cloudflare token and account ID, with no deployed Worker needed. It is not wired in
+  today because poster text and very small logo lettering still need live validation in
+  English and Hindi, and because any Cloudflare route would have to be an explicit
+  user-chosen option, never a silent fallback from Treg. Usage beyond the daily free
+  allocation needs the Workers Paid plan at 5 USD per month plus per-neuron pricing.
 - **Direct Canva editing:** requires Canva Connect API OAuth credentials, app review
   and verified design and video import endpoints. Editable poster or video text requires
   Canva Brand Templates and a suitable Canva plan. Without them the app downloads the

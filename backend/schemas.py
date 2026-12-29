@@ -13,6 +13,7 @@ from .config import (
     MAX_DESCRIPTION_CHARS,
     MAX_IDEA_REASON_CHARS,
     MAX_IDEA_TITLE_CHARS,
+    MAX_LOGO_DATA_URL_CHARS,
     MAX_OCCASION_CHARS,
     MAX_PRICES_CHARS,
     MAX_PRODUCT_INSIGHTS_CHARS,
@@ -419,6 +420,7 @@ class AiPosterRequest(StrictModel):
     product_link: str = Field(default="", max_length=500)
     product_insights: str = Field(default="", max_length=2000)
     social_context: str = Field(default="", max_length=1200)
+    logo_data_url: str = Field(default="", max_length=MAX_LOGO_DATA_URL_CHARS)
     project_id: str = Field(default="", max_length=120)
     ad_id: str = Field(default="", max_length=120)
     route: str = Field(default="", max_length=120)
@@ -435,6 +437,7 @@ class AiPosterRequest(StrictModel):
         "product_link",
         "product_insights",
         "social_context",
+        "logo_data_url",
         "project_id",
         "ad_id",
         "route",

@@ -383,6 +383,7 @@ class CanvaOAuthTests(unittest.TestCase):
             status = client.get("/api/canva/status")
             start = client.post("/api/canva/oauth/start", json={"return_to": "/projects"})
         self.assertEqual(status.status_code, 200)
+        self.assertIn("no-store", status.headers.get("cache-control", ""))
         self.assertFalse(status.json()["configured"])
         self.assertFalse(status.json()["connected"])
         self.assertIn("CANVA_CLIENT_ID", status.json()["missing"])
@@ -453,6 +454,7 @@ class CanvaOAuthTests(unittest.TestCase):
             self.assertEqual(callback.status_code, 302)
             self.assertIn("canva=connected", callback.headers["location"])
             self.assertIn("/projects/p1/ads/a1?", callback.headers["location"])
+            self.assertIn("no-store", callback.headers.get("cache-control", ""))
             fake_client.exchange_code.assert_called_once_with("auth-code", verifier)
 
             session_cookie = client.cookies.get(canva_api.SESSION_COOKIE)
@@ -497,6 +499,51 @@ class CanvaOAuthTests(unittest.TestCase):
         set_cookie = redirect.headers.get("set-cookie", "").lower()
         self.assertIn("autoad_canva_oauth=", set_cookie)
         self.assertNotIn("; secure", set_cookie)
+
+    def test_plain_http_lan_host_never_gets_secure_canva_cookies(self):
+        env = canva_env(
+            CANVA_REDIRECT_URI="http://192.168.1.20:8000/api/canva/oauth/callback",
+            CANVA_COOKIE_SECURE="true",
+        )
+        fake_client = MagicMock()
+        fake_client.exchange_code.return_value = {
+            "access_token": "lan-access-token",
+            "refresh_token": "lan-refresh-token",
+            "expires_in": 3600,
+            "token_type": "Bearer",
+            "scope": "asset:write",
+        }
+        with patch.dict(os.environ, env, clear=False):
+            client = TestClient(app, base_url="http://192.168.1.20:8000")
+            start = client.post(
+                "/api/canva/oauth/start",
+                json={"return_to": "/projects/p1/ads/a1"},
+            )
+            self.assertEqual(start.status_code, 200)
+            start_cookie = start.headers.get("set-cookie", "").lower()
+            self.assertIn("autoad_canva_oauth=", start_cookie)
+            self.assertNotIn("; secure", start_cookie)
+            self.assertTrue(
+                start.json()["start_url"].startswith(
+                    "http://192.168.1.20:8000/api/canva/oauth/start"
+                )
+            )
+            state = parse_qs(urlparse(start.json()["authorize_url"]).query)["state"][0]
+            with patch.object(canva_api, "CanvaClient", return_value=fake_client):
+                callback = client.get(
+                    "/api/canva/oauth/callback",
+                    params={"code": "lan-code", "state": state},
+                    follow_redirects=False,
+                )
+            self.assertEqual(callback.status_code, 302)
+            self.assertIn("canva=connected", callback.headers["location"])
+            session_cookie = callback.headers.get("set-cookie", "").lower()
+            self.assertIn("autoad_canva_session=", session_cookie)
+            self.assertNotIn("; secure", session_cookie)
+            status = client.get("/api/canva/status")
+            self.assertEqual(status.status_code, 200)
+            self.assertTrue(status.json()["connected"])
+            self.assertIn("no-store", status.headers.get("cache-control", ""))
 
     def test_expired_session_refreshes_and_disconnect_clears_cookie(self):
         with patch.dict(os.environ, canva_env(), clear=False):

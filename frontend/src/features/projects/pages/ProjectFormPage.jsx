@@ -70,7 +70,7 @@ function ProjectFormPage({ mode, project, store, onSaveStore, onSaved }) {
           </p>
           <div className="mt-5 flex flex-wrap gap-2">
             <span className="ui-tag ui-tag-solid">Saved facts ground every ad</span>
-            <span className="ui-tag">Optional product and social links</span>
+            <span className="ui-tag">Optional logo, product and social links</span>
           </div>
           <p className="mt-4 max-w-md rounded-2xl border border-ink/10 bg-paper-light/65 p-4 text-sm leading-relaxed text-ink-soft">
             The app interface stays in English. The ad language you choose here

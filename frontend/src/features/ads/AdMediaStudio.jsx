@@ -645,6 +645,38 @@ function AdMediaStudio({
     }
   }
 
+  async function handleRefreshCanvaStatus() {
+    if (canvaActionBusy) return
+    setCanvaActionBusy('refresh')
+    setCanvaNotice(null)
+    try {
+      const status = await requestCanvaStatus()
+      if (!mountedRef.current) return
+      const next = normalizeCanvaStatus(status)
+      setCanvaStatus(next)
+      const connected =
+        next.configured && next.connected && !next.expired
+      setCanvaNotice({
+        tone: connected ? 'info' : 'warning',
+        message: connected
+          ? 'Canva status refreshed. Use Open in Canva on a poster or video.'
+          : next.message ||
+            'Canva is not connected in this browser. Use Connect Canva to sign in again.',
+      })
+    } catch (caught) {
+      if (!mountedRef.current) return
+      setCanvaNotice({
+        tone: 'error',
+        message:
+          caught instanceof ApiError
+            ? caught.message
+            : 'Could not check Canva status right now. Try again.',
+      })
+    } finally {
+      if (mountedRef.current) setCanvaActionBusy('')
+    }
+  }
+
   async function handleCanvaDisconnect() {
     if (canvaActionBusy) return
     setCanvaActionBusy('disconnect')
@@ -2103,6 +2135,19 @@ function AdMediaStudio({
                   >
                     {canvaActionBusy === 'disconnect' ? <Spinner /> : null}
                     Disconnect Canva
+                  </button>
+                ) : null}
+                {!canvaStatus.loading && canvaStatus.configured ? (
+                  <button
+                    type="button"
+                    onClick={handleRefreshCanvaStatus}
+                    disabled={Boolean(canvaActionBusy)}
+                    className={SECONDARY_BUTTON}
+                  >
+                    {canvaActionBusy === 'refresh' ? <Spinner /> : null}
+                    {canvaActionBusy === 'refresh'
+                      ? 'Checking Canva...'
+                      : 'Refresh Canva status'}
                   </button>
                 ) : null}
                 {poster.blob ? (

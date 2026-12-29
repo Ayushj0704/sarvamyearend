@@ -100,6 +100,7 @@ class TregClientTests(unittest.TestCase):
             )
             self.assertEqual(request.url.params.get("id"), "task_abc")
             self.assertEqual(request.headers["x-treg-route-max-cost"], "0")
+            self.assertNotIn("idempotency-key", request.headers)
             return httpx.Response(
                 200,
                 json={
@@ -180,6 +181,36 @@ class TregClientTests(unittest.TestCase):
         )
         self.assertIn("nano-banana-2-1", seen[0][0])
         self.assertIn("flux-schnell", seen[1][0])
+
+    def test_generate_image_sends_logo_as_reference_image_url_for_reapi(self):
+        seen_bodies = []
+        encoded = base64.b64encode(PNG_BYTES).decode("ascii")
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen_bodies.append(json.loads(request.content))
+            return httpx.Response(
+                200,
+                json={
+                    "status": "completed",
+                    "output": {
+                        "image_url": f"data:image/png;base64,{encoded}"
+                    },
+                },
+            )
+
+        client = TregClient(
+            TregConfig(token="test-token", api_base="https://treg.test"),
+            transport=httpx.MockTransport(handler),
+        )
+        client.generate_image(
+            "A poster with a logo",
+            idempotency_key="poster-logo-123456",
+            reference_image_url="https://storage.example/signed-logo.png?sig=1",
+        )
+        self.assertEqual(
+            seen_bodies[0].get("image_urls"),
+            ["https://storage.example/signed-logo.png?sig=1"],
+        )
 
     def test_generate_image_does_not_retry_failed_requests(self):
         seen = []
@@ -367,6 +398,126 @@ class AiPosterServiceTests(unittest.TestCase):
         upload.assert_called_once()
         self.assertEqual(upload.call_args.kwargs["mime_type"], "image/png")
 
+    def test_prompt_adds_logo_reference_rules_when_logo_is_attached(self):
+        logo_data_url = (
+            "data:image/png;base64," + base64.b64encode(PNG_BYTES).decode("ascii")
+        )
+        prompt = build_poster_prompt(self._payload(logo_data_url=logo_data_url))
+        self.assertIn("Image 1 is the business's actual supplied brand logo.", prompt)
+        self.assertIn("Reproduce that logo faithfully", prompt)
+        self.assertIn("do not repeat the business name again", prompt)
+
+        without_reference = build_poster_prompt(
+            self._payload(logo_data_url=logo_data_url),
+            include_logo_reference=False,
+        )
+        self.assertNotIn("Brand logo reference:", without_reference)
+
+    def test_generate_poster_uploads_temp_logo_reference_and_cleans_it_up(self):
+        logo_data_url = (
+            "data:image/png;base64," + base64.b64encode(PNG_BYTES).decode("ascii")
+        )
+        fake = MagicMock()
+        fake.generate_image.return_value = TregImageResult(
+            image_bytes=PNG_BYTES,
+            mime_type="image/png",
+            route="reapi.image-gen.gemini-3-pro-image",
+            call_id="call_logo_poster",
+            cost_micro=30000,
+        )
+        logo_stored = StoredMedia(
+            path="brand-logos/temp-logo.png",
+            bucket="autoad-media",
+            mime_type="image/png",
+            size_bytes=len(PNG_BYTES),
+            signed_url="https://storage.example/signed-logo.png?sig=1",
+        )
+        poster_stored = StoredMedia(
+            path="ai-posters/test.png",
+            bucket="autoad-media",
+            mime_type="image/png",
+            size_bytes=len(PNG_BYTES),
+        )
+        with patch.object(
+            ai_poster,
+            "configured_image_routes",
+            return_value=(
+                "reapi.image-gen.gemini-3-pro-image",
+                "replicate.image-gen.nano-banana-2-1",
+                "replicate.image-gen.flux-schnell",
+            ),
+        ), patch.object(ai_poster, "storage_configured", return_value=True), patch.object(
+            ai_poster,
+            "upload_media",
+            side_effect=[logo_stored, poster_stored],
+        ) as upload, patch.object(ai_poster, "delete_media") as delete:
+            response = generate_ai_poster(
+                self._payload(logo_data_url=logo_data_url), client=fake
+            )
+        self.assertTrue(response.ok)
+        self.assertEqual(
+            fake.generate_image.call_args.kwargs["reference_image_url"],
+            "https://storage.example/signed-logo.png?sig=1",
+        )
+        self.assertIn("Image 1 is the business's actual supplied brand logo.", response.prompt)
+        self.assertEqual(upload.call_count, 2)
+        first_upload = upload.call_args_list[0]
+        self.assertTrue(first_upload.kwargs["with_signed_url"])
+        self.assertTrue(first_upload.kwargs["path"].startswith("brand-logos/temp-"))
+        self.assertTrue(first_upload.kwargs["path"].endswith(".png"))
+        delete.assert_called_once_with("brand-logos/temp-logo.png")
+        self.assertEqual(response.media_path, "ai-posters/test.png")
+
+    def test_generate_poster_skips_logo_reference_for_flux_and_notes_it(self):
+        logo_data_url = (
+            "data:image/png;base64," + base64.b64encode(PNG_BYTES).decode("ascii")
+        )
+        fake = MagicMock()
+        fake.generate_image.return_value = TregImageResult(
+            image_bytes=PNG_BYTES,
+            route="replicate.image-gen.flux-schnell",
+            call_id="call_flux",
+            cost_micro=5000,
+        )
+        with patch.object(
+            ai_poster,
+            "configured_image_routes",
+            return_value=(
+                "reapi.image-gen.gemini-3-pro-image",
+                "replicate.image-gen.nano-banana-2-1",
+                "replicate.image-gen.flux-schnell",
+            ),
+        ), patch.object(ai_poster, "storage_configured", return_value=False), patch.object(
+            ai_poster, "upload_media"
+        ) as upload:
+            response = generate_ai_poster(
+                self._payload(
+                    route="replicate.image-gen.flux-schnell",
+                    logo_data_url=logo_data_url,
+                ),
+                client=fake,
+            )
+        self.assertEqual(fake.generate_image.call_args.kwargs["reference_image_url"], "")
+        self.assertIn("FLUX Schnell does not accept a logo reference", response.message)
+        self.assertNotIn("Brand logo reference:", response.prompt)
+        upload.assert_not_called()
+
+    def test_generate_poster_rejects_invalid_logo_before_calling_treg(self):
+        fake = MagicMock()
+        with patch.object(
+            ai_poster,
+            "configured_image_routes",
+            return_value=("primary.route", "retry.route", "alt.route"),
+        ):
+            with self.assertRaises(HTTPException) as caught:
+                generate_ai_poster(
+                    self._payload(logo_data_url="data:image/png;base64,aGk="),
+                    client=fake,
+                )
+        self.assertEqual(caught.exception.status_code, 400)
+        self.assertIn("PNG, JPG or WebP", caught.exception.detail)
+        fake.generate_image.assert_not_called()
+
     def test_generate_poster_keeps_inline_when_private_storage_fails(self):
         fake = MagicMock()
         fake.generate_image.return_value = TregImageResult(
@@ -448,7 +599,12 @@ class StudioApiTests(unittest.TestCase):
             storage="supabase",
             message="AI poster generated with Treg.",
         )
-        with patch("backend.api.studio.generate_ai_poster", return_value=result), patch(
+        logo_data_url = (
+            "data:image/png;base64," + base64.b64encode(PNG_BYTES).decode("ascii")
+        )
+        with patch(
+            "backend.api.studio.generate_ai_poster", return_value=result
+        ) as poster_mock, patch(
             "backend.api.studio.db.record_media_asset"
         ) as media_mock, patch(
             "backend.api.studio.db.record_treg_call"
@@ -459,6 +615,7 @@ class StudioApiTests(unittest.TestCase):
                     "business_name": "Meera Candles",
                     "headline": "Light up every home",
                     "language": "hi",
+                    "logo_data_url": logo_data_url,
                 },
             )
         self.assertEqual(response.status_code, 200, response.text)
@@ -466,6 +623,7 @@ class StudioApiTests(unittest.TestCase):
         self.assertTrue(data["ok"])
         self.assertEqual(data["route"], "reapi.image-gen.gemini-3-pro-image")
         self.assertIn("autoad_workspace", response.headers.get("set-cookie", ""))
+        self.assertEqual(poster_mock.call_args.args[0].logo_data_url, logo_data_url)
         media_mock.assert_called_once()
         treg_mock.assert_called_once()
         self.assertEqual(treg_mock.call_args.kwargs["feature"], "ai-poster")

@@ -18,6 +18,8 @@
  * }
  */
 
+import { normalizeLogoDataUrl } from './logo.js'
+
 export const DATA_VERSION = 1
 
 export const LANGUAGES = Object.freeze([
@@ -318,6 +320,7 @@ export function validateProfile(input) {
   const language = asText(raw.language)
   const productLink = asText(raw.productLink)
   const productInsights = asText(raw.productInsights)
+  const logoDataUrl = normalizeLogoDataUrl(raw.logoDataUrl)
   const socialLinks = normalizeSocialLinks(raw.socialLinks)
   const socialInsights = normalizeSocialInsights(raw.socialInsights)
   const errors = {}
@@ -345,6 +348,15 @@ export function validateProfile(input) {
   }
   if (productInsights.length > PROFILE_LIMITS.productInsights) {
     errors.productInsights = `Keep product details under ${PROFILE_LIMITS.productInsights} characters.`
+  }
+  if (
+    raw.logoDataUrl !== undefined &&
+    raw.logoDataUrl !== null &&
+    String(raw.logoDataUrl).trim() &&
+    !logoDataUrl
+  ) {
+    errors.logoDataUrl =
+      'Upload a PNG, JPG or WebP logo under 300 KB, or remove the logo.'
   }
   for (const value of Object.values(socialLinks)) {
     if (value.length > PROFILE_LIMITS.socialLink) {
@@ -399,6 +411,7 @@ export function validateProfile(input) {
           language,
           productLink,
           productInsights,
+          ...(logoDataUrl ? { logoDataUrl } : {}),
           socialLinks,
           socialInsights,
         }
@@ -416,6 +429,7 @@ export function isProfileComplete(profile) {
  */
 export function normalizeProfile(input) {
   const raw = isRecord(input) ? input : {}
+  const logoDataUrl = normalizeLogoDataUrl(raw.logoDataUrl)
   return {
     businessName: clipText(raw.businessName, PROFILE_LIMITS.businessName),
     products: clipText(raw.products, PROFILE_LIMITS.products),
@@ -426,6 +440,7 @@ export function normalizeProfile(input) {
       : DEFAULT_LANGUAGE,
     productLink: clipText(raw.productLink, PROFILE_LIMITS.productLink),
     productInsights: clipText(raw.productInsights, PROFILE_LIMITS.productInsights),
+    ...(logoDataUrl ? { logoDataUrl } : {}),
     socialLinks: normalizeSocialLinks(raw.socialLinks),
     socialInsights: normalizeSocialInsights(raw.socialInsights),
   }

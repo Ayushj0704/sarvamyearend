@@ -1,4 +1,5 @@
 import { ApiError, apiRequest } from '../../lib/api.js'
+import { normalizeLogoDataUrl } from '../projects/logo.js'
 
 function clean(value, limit) {
   return typeof value === 'string'
@@ -53,6 +54,7 @@ export function buildAiPosterBody({ ad, profile, route = '', idempotencyKey = ''
     product_link: clean(profile?.productLink, 500),
     product_insights: clean(profile?.productInsights, 2000),
     social_context: socialContext(profile),
+    logo_data_url: normalizeLogoDataUrl(profile?.logoDataUrl),
     project_id: clean(ad?.projectId, 120),
     ad_id: clean(ad?.id, 120),
     route: clean(route, 120),
@@ -74,6 +76,10 @@ export function buildLocalPosterPrompt({ ad, profile } = {}) {
   if (body.subheadline) lines.push(`- Supporting line: "${body.subheadline}"`)
   if (body.cta) lines.push(`- Call to action: "${body.cta}"`)
   lines.push(`- Business name: "${body.business_name}"`)
+  if (body.logo_data_url) {
+    lines.push('')
+    lines.push('Brand logo: attach the uploaded business logo as the brand mark. Do not redraw or alter it.')
+  }
   lines.push('')
   lines.push('Business facts. Never invent offers, prices, awards or claims:')
   if (body.products) lines.push(`- Products: ${body.products}`)
