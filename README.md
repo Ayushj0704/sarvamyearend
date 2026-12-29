@@ -3,7 +3,7 @@
 > **Say the occasion. Get the ad.**  
 > *An AI ad studio built on **Sarvam AI** for homepreneurs, social sellers, and solopreneurs across India.*
 
-**Live App:** *(sarvamyearend.vercel.app )* · **Demo Video:** *([add demo link here](https://drive.google.com/drive/folders/1cbBKoePWFnqyLowuiRhAngtBOer1ex9h?usp=drive_link))* · **Track:** Sarvam Year-End Hackathon (Open Initiative)
+**Live App:** *(sarvamyearend.vercel.app )* · **Demo Video:** *(https://drive.google.com/drive/folders/1cbBKoePWFnqyLowuiRhAngtBOer1ex9h?usp=drive_link)* · **Track:** Sarvam Year-End Hackathon (Open Initiative)
 
 ---
 
