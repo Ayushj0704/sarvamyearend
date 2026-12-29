@@ -64,7 +64,13 @@ TREG_IMAGE_RETRY_ALT_MODEL = os.getenv(
     "TREG_IMAGE_RETRY_ALT_MODEL", "replicate.image-gen.flux-schnell"
 )
 TREG_CONTEXT_MODEL = os.getenv("TREG_CONTEXT_MODEL", "treg.web.extract")
+# Per-route maximum USD ceilings sent as X-Treg-Route-Max-Cost. Nano Banana 2
+# reserves more than the primary route, so it needs its own higher default cap.
 TREG_ROUTE_MAX_COST_USD = os.getenv("TREG_ROUTE_MAX_COST_USD", "0.05")
+TREG_RETRY_MAX_COST_USD = os.getenv("TREG_RETRY_MAX_COST_USD", "0.15")
+TREG_RETRY_ALT_MAX_COST_USD = os.getenv(
+    "TREG_RETRY_ALT_MAX_COST_USD", "0.05"
+)
 TREG_POLL_TIMEOUT_SECONDS = int(os.getenv("TREG_POLL_TIMEOUT_SECONDS", "120"))
 TREG_POLL_INTERVAL_SECONDS = float(os.getenv("TREG_POLL_INTERVAL_SECONDS", "3"))
 

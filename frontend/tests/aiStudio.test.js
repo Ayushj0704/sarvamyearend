@@ -94,6 +94,9 @@ test('AI status normalizes routes and setup flags', () => {
     image_model: 'reapi.image-gen.gemini-3-pro-image',
     image_retry_model: 'replicate.image-gen.nano-banana-2-1',
     image_retry_alt_model: 'replicate.image-gen.flux-schnell',
+    image_max_cost_usd: '0.05',
+    image_retry_max_cost_usd: '0.15',
+    image_retry_alt_max_cost_usd: '0.05',
     media_bucket: 'autoad-media',
     message: 'AI poster generation is ready with Treg.',
   })
@@ -103,6 +106,9 @@ test('AI status normalizes routes and setup flags', () => {
   assert.equal(status.imageModel, 'reapi.image-gen.gemini-3-pro-image')
   assert.equal(status.imageRetryModel, 'replicate.image-gen.nano-banana-2-1')
   assert.equal(status.imageRetryAltModel, 'replicate.image-gen.flux-schnell')
+  assert.equal(status.imageMaxCostUsd, '0.05')
+  assert.equal(status.imageRetryMaxCostUsd, '0.15')
+  assert.equal(status.imageRetryAltMaxCostUsd, '0.05')
   assert.equal(status.mediaBucket, 'autoad-media')
 })
 

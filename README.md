@@ -56,6 +56,10 @@ complete social post, without inventing prices, discounts, claims or urgency.
   - The primary route is `reapi.image-gen.gemini-3-pro-image`. A failed attempt can be
     retried by the user with `replicate.image-gen.nano-banana-2-1` or
     `replicate.image-gen.flux-schnell`. The backend accepts only configured routes.
+  - Each route has its own server-side cost ceiling. Defaults are `$0.05` for the
+    primary route, `$0.15` for the Nano Banana 2 retry route, and `$0.05` for the FLUX
+    Schnell retry route. Nano Banana 2 reserves more before running, so the retry
+    ceiling can be raised independently without raising every route.
   - A local prompt copy and an optional open-ChatGPT-or-Gemini fallback are available for
     manual generation. AutoAd never silently switches providers.
   - Poster text is requested in the project's ad language. Review spelling and offer
@@ -140,7 +144,8 @@ browser. Never use direct Gemini billing or `GEMINI_API_KEY`; poster image gener
 must go through Treg.
 
 Treg requests use `POST https://treg.to/call/{endpoint_id}` with `X-Treg-Token`,
-`X-Treg-Meta`, `X-Treg-Route-Max-Cost` and `Idempotency-Key`. Image tasks poll with
+`X-Treg-Meta`, `X-Treg-Route-Max-Cost` and `Idempotency-Key`. The route max cost header
+uses the configured ceiling for the selected image route. Image tasks poll with
 `GET /call/reapi.tasks.get?id=...`. The image download validates redirect targets and
 rejects private, loopback, link-local, multicast, reserved and unspecified hosts.
 
@@ -243,8 +248,9 @@ cp .env.example .env             # Windows: copy .env.example .env
 Required and optional backend settings live in `.env.example`:
 
 - `SARVAM_API_KEY` for ideas, copy, revisions and speech.
-- `TREG_TOKEN`, `TREG_API_BASE`, image model route names, `TREG_ROUTE_MAX_COST_USD`
-  and polling settings for Treg.
+- `TREG_TOKEN`, `TREG_API_BASE`, image model route names, per-route ceilings
+  (`TREG_ROUTE_MAX_COST_USD`, `TREG_RETRY_MAX_COST_USD`,
+  `TREG_RETRY_ALT_MAX_COST_USD`) and polling settings for Treg.
 - `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_MEDIA_BUCKET=autoad-media` and
   `SUPABASE_SIGNED_URL_TTL_SECONDS` for private storage. Keep the bucket private.
 - `DATABASE_URL` with a URL-encoded password and `sslmode=require`, plus
@@ -322,10 +328,10 @@ npm run build
 
 Verified in this working tree:
 
-- Backend: 89 unittest tests pass, including mocked Treg poster and context calls,
-  private Supabase upload, workspace cookie and fallback behavior, beta video endpoints,
-  Canva PNG image-layer handoff, Canva OAuth and video autofill paths, Sarvam fixtures,
-  SSRF protection and validation flows.
+- Backend: 90 unittest tests pass, including mocked Treg poster and context calls,
+  route-specific cost caps, private Supabase upload, workspace cookie and fallback
+  behavior, beta video endpoints, Canva PNG image-layer handoff, Canva OAuth and video
+  autofill paths, Sarvam fixtures, SSRF protection and validation flows.
 - Frontend: 100 Node tests pass, including AI studio API payloads, single-request and
   no-retry behavior, status normalization, beta video upload handling and link context.
 - `npm run lint` passes with three existing React state-in-effect warnings, and

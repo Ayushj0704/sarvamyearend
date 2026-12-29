@@ -476,6 +476,9 @@ class AiStatusResponse(StrictModel):
     image_model: str = ""
     image_retry_model: str = ""
     image_retry_alt_model: str = ""
+    image_max_cost_usd: str = ""
+    image_retry_max_cost_usd: str = ""
+    image_retry_alt_max_cost_usd: str = ""
     media_bucket: str = ""
     message: str = ""
 

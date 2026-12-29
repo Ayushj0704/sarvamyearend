@@ -238,6 +238,14 @@ function modelShortName(route) {
   return route
 }
 
+function formatCostCap(value) {
+  const text = typeof value === 'string' ? value.trim() : String(value ?? '').trim()
+  if (!text) return ''
+  const amount = Number(text.replace(/^\$/, ''))
+  if (!Number.isFinite(amount) || amount < 0) return ''
+  return `$${amount}`
+}
+
 function AdMediaStudio({
   projectId,
   ad,
@@ -345,6 +353,16 @@ function AdMediaStudio({
   const routeOptions = [aiStatus?.imageModel, aiStatus?.imageRetryModel, aiStatus?.imageRetryAltModel]
     .filter(Boolean)
     .filter((value, index, list) => list.indexOf(value) === index)
+  const routeCaps = new Map(
+    [
+      [aiStatus?.imageModel, aiStatus?.imageMaxCostUsd],
+      [aiStatus?.imageRetryModel, aiStatus?.imageRetryMaxCostUsd],
+      [aiStatus?.imageRetryAltModel, aiStatus?.imageRetryAltMaxCostUsd],
+    ].filter(([route, cap]) => route && cap),
+  )
+  const routeCapSummary = Array.from(routeCaps.entries())
+    .map(([route, cap]) => `${modelShortName(route)} cap ${formatCostCap(cap)}`)
+    .join('; ')
   const nextRetryRoute = (() => {
     if (!posterFailure) return ''
     const attempted = posterFailure.route || ''
@@ -352,6 +370,7 @@ function AdMediaStudio({
     if (index >= 0) return routeOptions[index + 1] || ''
     return routeOptions.find((route) => route !== attempted) || ''
   })()
+  const nextRetryCap = nextRetryRoute ? routeCaps.get(nextRetryRoute) || '' : ''
   const aiUnavailable = Boolean(aiStatus && !aiStatus.tregConfigured)
   const voiceoverAvailable = Boolean(voiceoverBlob)
   const posterProgressLabel = posterBusy ? 'Designing poster...' : ''
@@ -1609,9 +1628,13 @@ function AdMediaStudio({
             </div>
           ) : (
             <p className="mt-3 text-sm leading-relaxed text-ink-soft">
-              AI poster generation uses Treg image generation, about $0.03 to
-              $0.05 per 1K square poster. One request runs per click and AutoAd
-              never retries or switches providers silently.
+              AI poster generation uses Treg image generation for a 1K square
+              poster.
+              {routeCapSummary
+                ? ` Route caps: ${routeCapSummary}.`
+                : ' Each route has a server-side cost cap.'}{' '}
+              One request runs per click and AutoAd never retries or switches
+              providers silently.
               {statusLoading ? ' Checking server setup...' : ''}
             </p>
           )}
@@ -1627,7 +1650,9 @@ function AdMediaStudio({
               {nextRetryRoute ? (
                 <p className="mt-2 text-sm leading-relaxed text-red-900/80">
                   You can trigger a separate retry with{' '}
-                  {modelShortName(nextRetryRoute)}. It only runs when you click.
+                  {modelShortName(nextRetryRoute)}
+                  {nextRetryCap ? ` (cap ${formatCostCap(nextRetryCap)})` : ''}.
+                  It only runs when you click.
                 </p>
               ) : null}
             </div>

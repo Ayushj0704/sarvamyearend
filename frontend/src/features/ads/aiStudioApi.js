@@ -102,6 +102,18 @@ export function normalizeAiStatus(data) {
       typeof data?.image_retry_alt_model === 'string'
         ? data.image_retry_alt_model
         : '',
+    imageMaxCostUsd:
+      typeof data?.image_max_cost_usd === 'string'
+        ? data.image_max_cost_usd
+        : '',
+    imageRetryMaxCostUsd:
+      typeof data?.image_retry_max_cost_usd === 'string'
+        ? data.image_retry_max_cost_usd
+        : '',
+    imageRetryAltMaxCostUsd:
+      typeof data?.image_retry_alt_max_cost_usd === 'string'
+        ? data.image_retry_alt_max_cost_usd
+        : '',
     mediaBucket: typeof data?.media_bucket === 'string' ? data.media_bucket : '',
     message: typeof data?.message === 'string' ? data.message : '',
   }

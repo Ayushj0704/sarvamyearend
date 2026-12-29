@@ -24,7 +24,12 @@ from ..services import db
 from ..services.ai_poster import generate_ai_poster
 from ..services.link_preview import validate_public_http_url
 from ..services.supabase_storage import storage_configured
-from ..services.treg import TregClient, TregError, configured_image_routes
+from ..services.treg import (
+    TregClient,
+    TregError,
+    configured_image_routes,
+    configured_route_max_costs,
+)
 from ..services.video_ad import create_beta_video
 from ..services.workspace_auth import set_workspace_cookie, workspace_from_request
 
@@ -35,6 +40,7 @@ router = APIRouter(prefix="/api", tags=["studio"])
 @router.get("/ai/status", response_model=AiStatusResponse)
 def ai_status() -> AiStatusResponse:
     primary, retry, retry_alt = configured_image_routes()
+    primary_cap, retry_cap, retry_alt_cap = configured_route_max_costs()
     treg_ok = bool(get_treg_token())
     storage_ok = storage_configured()
     db_ok = db.database_configured()
@@ -48,6 +54,9 @@ def ai_status() -> AiStatusResponse:
         image_model=primary,
         image_retry_model=retry,
         image_retry_alt_model=retry_alt,
+        image_max_cost_usd=primary_cap,
+        image_retry_max_cost_usd=retry_cap,
+        image_retry_alt_max_cost_usd=retry_alt_cap,
         media_bucket=SUPABASE_MEDIA_BUCKET,
         message=message,
     )

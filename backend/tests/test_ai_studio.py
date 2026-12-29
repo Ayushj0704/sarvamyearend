@@ -130,6 +130,57 @@ class TregClientTests(unittest.TestCase):
         self.assertEqual(result.cost_micro, 30000)
         self.assertEqual(len(seen), 2)
 
+    def test_generate_image_uses_route_specific_cost_caps(self):
+        seen = []
+        encoded = base64.b64encode(PNG_BYTES).decode("ascii")
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen.append(
+                (
+                    str(request.url),
+                    request.headers["x-treg-route-max-cost"],
+                )
+            )
+            return httpx.Response(
+                200,
+                json={
+                    "status": "completed",
+                    "output": {
+                        "image_url": f"data:image/png;base64,{encoded}"
+                    },
+                },
+            )
+
+        client = TregClient(
+            TregConfig(
+                token="test-token",
+                api_base="https://treg.test",
+                max_cost_usd="0.05",
+                retry_max_cost_usd="0.15",
+                retry_alt_max_cost_usd="0.05",
+            ),
+            transport=httpx.MockTransport(handler),
+            sleep=lambda _: None,
+        )
+        retry = client.generate_image(
+            "A poster",
+            route="replicate.image-gen.nano-banana-2-1",
+            idempotency_key="poster-retry-123456",
+        )
+        alt = client.generate_image(
+            "A poster",
+            route="replicate.image-gen.flux-schnell",
+            idempotency_key="poster-alt-123456",
+        )
+        self.assertEqual(retry.route, "replicate.image-gen.nano-banana-2-1")
+        self.assertEqual(alt.route, "replicate.image-gen.flux-schnell")
+        self.assertEqual(
+            [cap for _, cap in seen],
+            ["0.15", "0.05"],
+        )
+        self.assertIn("nano-banana-2-1", seen[0][0])
+        self.assertIn("flux-schnell", seen[1][0])
+
     def test_generate_image_does_not_retry_failed_requests(self):
         seen = []
 
@@ -363,7 +414,12 @@ class StudioApiTests(unittest.TestCase):
     def test_ai_status_reports_routes_without_exposing_secrets(self):
         with patch("backend.api.studio.get_treg_token", return_value="secret-token"), patch(
             "backend.api.studio.storage_configured", return_value=True
-        ), patch("backend.api.studio.db.database_configured", return_value=True):
+        ), patch(
+            "backend.api.studio.db.database_configured", return_value=True
+        ), patch(
+            "backend.api.studio.configured_route_max_costs",
+            return_value=("0.05", "0.15", "0.05"),
+        ):
             response = TestClient(app).get("/api/ai/status")
         self.assertEqual(response.status_code, 200)
         data = response.json()
@@ -374,6 +430,9 @@ class StudioApiTests(unittest.TestCase):
         self.assertNotIn("secret-token", response.text)
         self.assertTrue(data["image_model"])
         self.assertTrue(data["image_retry_model"])
+        self.assertEqual(data["image_max_cost_usd"], "0.05")
+        self.assertEqual(data["image_retry_max_cost_usd"], "0.15")
+        self.assertEqual(data["image_retry_alt_max_cost_usd"], "0.05")
 
     def test_ai_poster_route_records_treg_call_and_returns_image(self):
         result = AiPosterResponse(

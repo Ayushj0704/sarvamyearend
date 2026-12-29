@@ -30,6 +30,8 @@ from ..config import (
     TREG_IMAGE_RETRY_MODEL,
     TREG_POLL_INTERVAL_SECONDS,
     TREG_POLL_TIMEOUT_SECONDS,
+    TREG_RETRY_ALT_MAX_COST_USD,
+    TREG_RETRY_MAX_COST_USD,
     TREG_ROUTE_MAX_COST_USD,
     get_treg_token,
 )
@@ -67,10 +69,21 @@ class TregConfig:
     token: str = ""
     api_base: str = TREG_API_BASE
     max_cost_usd: str = TREG_ROUTE_MAX_COST_USD
+    retry_max_cost_usd: str = TREG_RETRY_MAX_COST_USD
+    retry_alt_max_cost_usd: str = TREG_RETRY_ALT_MAX_COST_USD
 
     @property
     def configured(self) -> bool:
         return bool(self.token and self.api_base)
+
+    def max_cost_for_route(self, route: str) -> str:
+        primary, retry, retry_alt = configured_image_routes()
+        selected = (route or primary).strip()
+        if selected == retry:
+            return self.retry_max_cost_usd
+        if selected == retry_alt:
+            return self.retry_alt_max_cost_usd
+        return self.max_cost_usd
 
 
 @dataclass
@@ -89,6 +102,10 @@ def get_treg_config() -> TregConfig:
         api_base=(os.getenv("TREG_API_BASE") or TREG_API_BASE).rstrip("/"),
         max_cost_usd=os.getenv("TREG_ROUTE_MAX_COST_USD")
         or TREG_ROUTE_MAX_COST_USD,
+        retry_max_cost_usd=os.getenv("TREG_RETRY_MAX_COST_USD")
+        or TREG_RETRY_MAX_COST_USD,
+        retry_alt_max_cost_usd=os.getenv("TREG_RETRY_ALT_MAX_COST_USD")
+        or TREG_RETRY_ALT_MAX_COST_USD,
     )
 
 
@@ -97,6 +114,16 @@ def configured_image_routes() -> tuple[str, str, str]:
         os.getenv("TREG_IMAGE_MODEL") or TREG_IMAGE_MODEL,
         os.getenv("TREG_IMAGE_RETRY_MODEL") or TREG_IMAGE_RETRY_MODEL,
         os.getenv("TREG_IMAGE_RETRY_ALT_MODEL") or TREG_IMAGE_RETRY_ALT_MODEL,
+    )
+
+
+def configured_route_max_costs() -> tuple[str, str, str]:
+    config = get_treg_config()
+    primary, retry, retry_alt = configured_image_routes()
+    return (
+        config.max_cost_for_route(primary),
+        config.max_cost_for_route(retry),
+        config.max_cost_for_route(retry_alt),
     )
 
 
@@ -566,13 +593,18 @@ class TregClient:
             resolution=resolution,
             reference_image_url=reference_image_url,
         )
+        route_cost_cap = (
+            max_cost_usd
+            if max_cost_usd is not None
+            else self.config.max_cost_for_route(primary)
+        )
         payload, headers = self._call(
             "POST",
             primary,
             feature=feature,
             idempotency_key=key,
             json_body=body,
-            max_cost_usd=max_cost_usd,
+            max_cost_usd=route_cost_cap,
         )
         call_id = _pick_call_id(headers, payload)
         cost_micro = _pick_cost_micro(headers, payload)
