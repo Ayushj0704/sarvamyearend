@@ -3,7 +3,6 @@ import Notice from '../../components/Notice.jsx'
 import Spinner from '../../components/Spinner.jsx'
 import { ApiError } from '../../lib/api.js'
 import {
-  canShareFile,
   copyTextToClipboard,
   downloadBlob,
   shareOrDownload,
@@ -168,6 +167,55 @@ function currentCanvaReturnTo() {
   return `${window.location.pathname || '/projects'}${query ? `?${query}` : ''}`
 }
 
+async function blobToPngBlob(blob) {
+  if (!blob) return null
+  if (blob.type === 'image/png') return blob
+  if (typeof Image !== 'function' || typeof document === 'undefined') return null
+  const url = makeTempUrl(blob)
+  if (!url) return null
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image()
+      el.onload = () => resolve(el)
+      el.onerror = reject
+      el.src = url
+    })
+    const canvas = document.createElement('canvas')
+    canvas.width = img.naturalWidth || 1024
+    canvas.height = img.naturalHeight || 1024
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return null
+    ctx.drawImage(img, 0, 0)
+    return await new Promise((resolve) =>
+      canvas.toBlob((res) => resolve(res), 'image/png'),
+    )
+  } catch {
+    return null
+  } finally {
+    revokeTempUrl(url)
+  }
+}
+
+async function copyImageBlobToClipboard(blob) {
+  if (
+    typeof navigator === 'undefined' ||
+    !navigator.clipboard?.write ||
+    typeof ClipboardItem !== 'function'
+  ) {
+    return { ok: false, reason: 'unsupported' }
+  }
+  const pngBlob = await blobToPngBlob(blob)
+  if (!pngBlob) return { ok: false, reason: 'convert' }
+  try {
+    await navigator.clipboard.write([
+      new ClipboardItem({ 'image/png': pngBlob }),
+    ])
+    return { ok: true }
+  } catch {
+    return { ok: false, reason: 'denied' }
+  }
+}
+
 function readCanvaCallbackNotice() {
   if (typeof window === 'undefined') return null
   const params = new URLSearchParams(window.location.search || '')
@@ -189,15 +237,54 @@ function readCanvaCallbackNotice() {
   return null
 }
 
-function fileForShare(blob, filename) {
-  if (!blob || typeof File !== 'function') return null
-  try {
-    return new File([blob], filename, {
-      type: blob.type || 'application/octet-stream',
-    })
-  } catch {
-    return null
+function SocialPlatformIcon({ platform, className = 'h-4 w-4' }) {
+  if (platform === 'instagram') {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className={className}>
+        <rect x="3" y="3" width="18" height="18" rx="5" stroke="#E1306C" strokeWidth="2" />
+        <circle cx="12" cy="12" r="4" stroke="#E1306C" strokeWidth="2" />
+        <circle cx="17.5" cy="6.5" r="1.2" fill="#E1306C" />
+      </svg>
+    )
   }
+  if (platform === 'whatsapp') {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className={className}>
+        <path
+          d="M12 3a9 9 0 0 0-7.7 13.6L3 21l4.6-1.2A9 9 0 1 0 12 3Z"
+          stroke="#25D366"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+        <path
+          d="M9.4 8.7c-.2-.4-.4-.4-.6-.4h-.5c-.2 0-.5.1-.7.3-.2.3-.9.9-.9 2.1s.9 2.4 1 2.6c.1.2 1.7 2.7 4.2 3.7 2.1.8 2.5.7 2.9.6.5 0 1.4-.6 1.6-1.1.2-.6.2-1 .1-1.1-.1-.1-.3-.2-.6-.3s-1.5-.7-1.7-.8-.4-.1-.6.1-.6.8-.8.9c-.1.2-.3.2-.6.1-.3-.1-1.2-.4-2.2-1.4-.8-.7-1.4-1.6-1.5-1.9-.2-.3 0-.4.1-.6l.4-.5c.1-.2.2-.3.3-.5 0-.2 0-.4-.1-.5l-.7-1.8Z"
+          fill="#25D366"
+        />
+      </svg>
+    )
+  }
+  if (platform === 'x') {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className={className}>
+        <path
+          d="M4 4l6.8 8.9L4.4 20h2l5.4-5.9L16.3 20H20l-7.1-9.3L19 4h-2l-5 5.4L7.7 4H4Z"
+          fill="currentColor"
+        />
+      </svg>
+    )
+  }
+  if (platform === 'facebook') {
+    return (
+      <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" className={className}>
+        <circle cx="12" cy="12" r="9.5" fill="#1877F2" />
+        <path
+          d="M13.5 21.3v-7.5h2.5l.4-2.9h-2.9V9c0-.8.2-1.4 1.4-1.4h1.6V5c-.3 0-1.3-.1-2.4-.1-2.4 0-4 1.4-4 4.1v1.9H7.5v2.9h2.6v7.5h3.4Z"
+          fill="#ffffff"
+        />
+      </svg>
+    )
+  }
+  return null
 }
 
 function scrollToCompletePost() {
@@ -662,6 +749,18 @@ function AdMediaStudio({
         return
       }
       if (typeof window !== 'undefined' && window.location) {
+        try {
+          const targetOrigin = new URL(targetUrl).origin
+          if (targetOrigin && targetOrigin !== window.location.origin) {
+            setCanvaNotice({
+              tone: 'warning',
+              message: `Canva is configured for ${targetOrigin}, while you are on ${window.location.origin}. Open AutoAd at ${targetOrigin} first so your saved project and Canva stay together.`,
+            })
+            return
+          }
+        } catch {
+          // Proceed when URL parsing is unavailable.
+        }
         window.location.assign(targetUrl)
       }
     } catch (caught) {
@@ -1494,6 +1593,43 @@ function AdMediaStudio({
     )
   }
 
+  async function handleCopyPostImage() {
+    const media = getFinalizedMedia()
+    if (media.error) {
+      setPostNotice({ tone: 'error', message: media.error })
+      return
+    }
+    if (media.kind !== 'image') {
+      setPostNotice({
+        tone: 'info',
+        message:
+          'Copy image works for posters. For beta video, use Post on socials or Download video.',
+      })
+      return
+    }
+    const result = await copyImageBlobToClipboard(media.blob)
+    if (!mountedRef.current) return
+    if (result.ok) {
+      setPostNotice({
+        tone: 'info',
+        message:
+          'Poster image copied! Paste it (Ctrl+V / Cmd+V) directly into WhatsApp Web, X or Facebook.',
+      })
+    } else if (result.reason === 'unsupported') {
+      setPostNotice({
+        tone: 'warning',
+        message:
+          'This browser does not support copying images directly. Use Post on socials or Download image.',
+      })
+    } else {
+      setPostNotice({
+        tone: 'error',
+        message:
+          'Could not copy the image to the clipboard. Use Download image instead.',
+      })
+    }
+  }
+
   async function handleSharePost() {
     if (disabled || postBusy) return
     const media = getFinalizedMedia()
@@ -1553,77 +1689,32 @@ function AdMediaStudio({
     if (!platformLabel) return
     setPostNotice(null)
 
-    let mediaDownloaded = false
-    const shareFile = fileForShare(media.blob, media.filename)
-    if (shareFile && canShareFile(shareFile)) {
-      setPostBusy(true)
-      try {
-        const result = await shareOrDownload(media.blob, {
-          filename: media.filename,
-          title: ad?.occasion || 'AutoAd post',
-          text,
-        })
-        if (result.status === 'shared') {
-          if (platform === 'instagram' || platform === 'facebook') {
-            setPostNotice({
-              tone: 'info',
-              message: `Shared using your device share sheet. Pick ${platformLabel} there.`,
-            })
-          } else {
-            setPostNotice({
-              tone: 'info',
-              message: `Shared the ${media.label.toLowerCase()} using your device share sheet.`,
-            })
-          }
-          return
-        }
-        if (result.status === 'cancelled') return
-        if (result.status === 'error') {
-          setPostNotice({ tone: 'error', message: result.message })
-          return
-        }
-        mediaDownloaded = true
-      } catch {
-        if (mountedRef.current) {
-          setPostNotice({
-            tone: 'error',
-            message: `Could not prepare ${platformLabel} right now. Please try again.`,
-          })
-        }
-        return
-      } finally {
-        if (mountedRef.current) setPostBusy(false)
-      }
-    }
-
     if (platform === 'whatsapp' || platform === 'x') {
-      const opened = openExternalUrl(
+      const targetUrl =
         platform === 'whatsapp'
           ? buildWhatsAppShareUrl(socialHandles.whatsapp, text)
-          : buildXShareUrl(text, socialHandles.x),
-      )
-      const downloaded =
-        mediaDownloaded || downloadBlob(media.blob, media.filename)
+          : buildXShareUrl(text, socialHandles.x)
+      const opened = openExternalUrl(targetUrl)
+      const downloaded = downloadBlob(media.blob, media.filename)
       if (!opened) {
         setPostNotice({
           tone: 'error',
-          message: `Could not open ${platformLabel}. Allow pop-ups for AutoAd and try again.`,
+          message: `Could not open ${platformLabel} in a new tab. Allow pop-ups for AutoAd and try again.`,
         })
         return
       }
       setPostNotice({
         tone: 'info',
         message: downloaded
-          ? `${platformLabel} opened with your post text. The ${media.kind} was also downloaded so you can attach it.`
-          : `${platformLabel} opened with your post text. Attach the finalized media from the preview.`,
+          ? `${platformLabel} opened in a new tab with your post text. The ${media.kind} was also downloaded so you can attach it.`
+          : `${platformLabel} opened in a new tab with your post text. Attach the finalized media from the preview.`,
       })
       return
     }
 
     const siteUrl = SOCIAL_SITES[platform]
     const opened = openExternalUrl(siteUrl)
-    const downloaded =
-      mediaDownloaded || downloadBlob(media.blob, media.filename)
+    const downloaded = downloadBlob(media.blob, media.filename)
     const copied = await copyTextToClipboard(text)
     if (!opened) {
       setPostNotice({
@@ -2340,7 +2431,20 @@ function AdMediaStudio({
                     tone={canvaNotice.tone}
                     onDismiss={() => setCanvaNotice(null)}
                   >
-                    {canvaNotice.message}
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span>{canvaNotice.message}</span>
+                      {canvaReady && poster.blob ? (
+                        <button
+                          type="button"
+                          onClick={handleOpenImageInCanva}
+                          disabled={disabled || posterBusy || Boolean(posterActionBusy)}
+                          className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-ink px-3.5 py-1.5 text-xs font-bold text-paper hover:bg-cobalt"
+                        >
+                          {posterActionBusy === 'canva' ? <Spinner className="h-3.5 w-3.5" /> : null}
+                          Open poster in Canva now
+                        </button>
+                      ) : null}
+                    </div>
                   </Notice>
                 </div>
               ) : null}
@@ -2522,6 +2626,7 @@ function AdMediaStudio({
                   disabled={disabled || postBusy}
                   className={SECONDARY_BUTTON}
                 >
+                  <SocialPlatformIcon platform="instagram" className="h-4 w-4 shrink-0" />
                   Instagram
                 </button>
                 <button
@@ -2530,6 +2635,7 @@ function AdMediaStudio({
                   disabled={disabled || postBusy}
                   className={SECONDARY_BUTTON}
                 >
+                  <SocialPlatformIcon platform="whatsapp" className="h-4 w-4 shrink-0" />
                   WhatsApp
                 </button>
                 <button
@@ -2538,6 +2644,7 @@ function AdMediaStudio({
                   disabled={disabled || postBusy}
                   className={SECONDARY_BUTTON}
                 >
+                  <SocialPlatformIcon platform="x" className="h-4 w-4 shrink-0" />
                   X
                 </button>
                 <button
@@ -2546,7 +2653,16 @@ function AdMediaStudio({
                   disabled={disabled || postBusy}
                   className={SECONDARY_BUTTON}
                 >
+                  <SocialPlatformIcon platform="facebook" className="h-4 w-4 shrink-0" />
                   Facebook
+                </button>
+                <button
+                  type="button"
+                  onClick={handleCopyPostImage}
+                  disabled={disabled || postBusy}
+                  className={SECONDARY_BUTTON}
+                >
+                  Copy image
                 </button>
                 <button
                   type="button"
@@ -2558,13 +2674,11 @@ function AdMediaStudio({
                 </button>
               </div>
               <p className="mt-2 text-sm leading-relaxed text-ink-soft/80">
-                Post on socials shares the actual finalized PNG or MP4 file
-                through your device share sheet when the browser supports file
-                sharing. Platform buttons try real file sharing first; when it
-                is unavailable they download the real media and open the
-                platform with your caption and handles ready to attach. Direct
-                unattended publishing requires authorized platform API
-                credentials or a configured Postiz connection.
+                Post on socials opens your device share sheet with the actual
+                PNG or MP4 attached. Each platform button opens that site in a
+                new tab (preloading text for WhatsApp and X), downloads the
+                finalized media, and copies your caption so you can attach and
+                post right away.
               </p>
             </div>
           </div>

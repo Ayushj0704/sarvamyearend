@@ -272,7 +272,15 @@ function AutoAdApp() {
         </div>
       )
     } else if (match) {
-      page = (
+      const canvaReturned =
+        typeof window !== 'undefined' &&
+        new URLSearchParams(window.location.search || '').get('canva') === 'connected'
+      page = canvaReturned ? (
+        <NotFoundPage
+          title="Canva is connected!"
+          message={`Canva signed you in on ${window.location.origin}, where this browser doesn't have your saved project. Open AutoAd on the same address where you created the project (matching your CANVA_REDIRECT_URI), or check your cloud-synced projects below.`}
+        />
+      ) : (
         <NotFoundPage
           title="Project not found"
           message="That project doesn't exist in this browser. It may have been removed, or the link may be incomplete."
