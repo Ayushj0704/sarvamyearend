@@ -1,5 +1,9 @@
 import { ApiError, apiRequest } from '../../lib/api.js'
-import { buildPromptContext } from '../projects/model.js'
+import {
+  buildPromptContext,
+  isSocialInsightFilled,
+  normalizeSocialInsights,
+} from '../projects/model.js'
 
 export const MIN_IDEAS = 3
 export const MAX_IDEAS = 5
@@ -13,6 +17,17 @@ function toApiProfile(profile) {
       typeof social?.[key] === 'string' ? social[key].trim() : '',
     ]),
   )
+  const socialInsights = normalizeSocialInsights(profile?.socialInsights)
+    .filter(isSocialInsightFilled)
+    .map((item) => ({
+      platform: item.platform,
+      handle: item.handle,
+      profile_url: item.profileUrl,
+      summary: item.summary,
+      source: item.source,
+      fetched_at: item.fetchedAt,
+      expires_at: item.expiresAt,
+    }))
   return {
     business_name: typeof profile?.businessName === 'string' ? profile.businessName : '',
     products: typeof profile?.products === 'string' ? profile.products : '',
@@ -26,6 +41,7 @@ function toApiProfile(profile) {
         ? profile.productInsights.trim()
         : '',
     social_links: socialLinks,
+    social_insights: socialInsights,
   }
 }
 
@@ -216,6 +232,23 @@ export async function requestLinkPreview({ url, signal } = {}) {
   return apiRequest('/api/link-preview', {
     method: 'POST',
     body: { url: typeof url === 'string' ? url.trim() : '' },
+    signal,
+  })
+}
+
+export async function requestSocialPreview({
+  platform,
+  url = '',
+  manualText = '',
+  signal,
+} = {}) {
+  return apiRequest('/api/social-preview', {
+    method: 'POST',
+    body: {
+      platform: typeof platform === 'string' ? platform.trim() : '',
+      url: typeof url === 'string' ? url.trim() : '',
+      manual_text: typeof manualText === 'string' ? manualText.trim() : '',
+    },
     signal,
   })
 }

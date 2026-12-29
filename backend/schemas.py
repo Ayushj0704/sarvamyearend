@@ -18,6 +18,9 @@ from .config import (
     MAX_PRODUCT_INSIGHTS_CHARS,
     MAX_PRODUCT_LINK_CHARS,
     MAX_PRODUCTS_CHARS,
+    MAX_SOCIAL_INSIGHT_HANDLE_CHARS,
+    MAX_SOCIAL_INSIGHT_SUMMARY_CHARS,
+    MAX_SOCIAL_INSIGHT_URL_CHARS,
     MAX_SOCIAL_LINK_CHARS,
     MAX_PROMPT_HISTORY,
     MAX_REVISION_STYLE_ADS,
@@ -28,6 +31,10 @@ LanguageCode = Literal[
     "en", "hi", "bn", "gu", "kn", "ml", "mr", "od", "pa", "ta", "te", "mai"
 ]
 Tone = Literal["friendly", "playful", "festive", "premium", "simple"]
+SocialPlatform = Literal["instagram", "linkedin", "x", "tiktok"]
+SocialInsightSource = Literal[
+    "manual", "blocked_platform_fallback", "oauth", "provider"
+]
 
 
 class StrictModel(BaseModel):
@@ -84,6 +91,29 @@ class ProjectSocialLinks(StrictModel):
         return value.strip()
 
 
+class SocialInsight(StrictModel):
+    platform: SocialPlatform
+    handle: str = Field(
+        default="", max_length=MAX_SOCIAL_INSIGHT_HANDLE_CHARS
+    )
+    profile_url: str = Field(
+        default="", max_length=MAX_SOCIAL_INSIGHT_URL_CHARS
+    )
+    summary: str = Field(
+        default="", max_length=MAX_SOCIAL_INSIGHT_SUMMARY_CHARS
+    )
+    source: SocialInsightSource = "manual"
+    fetched_at: str = Field(default="", max_length=40)
+    expires_at: str = Field(default="", max_length=40)
+
+    @field_validator(
+        "handle", "profile_url", "summary", "fetched_at", "expires_at"
+    )
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        return value.strip()
+
+
 class ProjectProfile(StrictModel):
     business_name: str = Field(
         min_length=1, max_length=MAX_BUSINESS_NAME_CHARS
@@ -95,6 +125,9 @@ class ProjectProfile(StrictModel):
     product_link: str = Field(default="", max_length=MAX_PRODUCT_LINK_CHARS)
     product_insights: str = Field(default="", max_length=MAX_PRODUCT_INSIGHTS_CHARS)
     social_links: ProjectSocialLinks = Field(default_factory=ProjectSocialLinks)
+    social_insights: list[SocialInsight] = Field(
+        default_factory=list, max_length=4
+    )
 
     @field_validator("business_name", "products")
     @classmethod
@@ -108,6 +141,22 @@ class ProjectProfile(StrictModel):
     @classmethod
     def strip_optional_text(cls, value: str) -> str:
         return value.strip()
+
+    @field_validator("social_insights")
+    @classmethod
+    def clean_social_insights(
+        cls, value: list[SocialInsight]
+    ) -> list[SocialInsight]:
+        cleaned: list[SocialInsight] = []
+        seen: set[str] = set()
+        for item in value:
+            if not (item.summary or item.handle or item.profile_url):
+                continue
+            if item.platform in seen:
+                continue
+            seen.add(item.platform)
+            cleaned.append(item)
+        return cleaned
 
 
 class RecentAdIdea(StrictModel):
@@ -247,3 +296,108 @@ class LinkPreviewResponse(StrictModel):
     description: str = Field(default="", max_length=500)
     site_name: str = Field(default="", max_length=120)
     image_url: str = Field(default="", max_length=500)
+
+
+class SocialPreviewRequest(StrictModel):
+    platform: SocialPlatform
+    url: str = Field(default="", max_length=500)
+    manual_text: str = Field(
+        default="", max_length=MAX_SOCIAL_INSIGHT_SUMMARY_CHARS
+    )
+
+    @field_validator("url", "manual_text")
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        return value.strip()
+
+
+class SocialPreviewResponse(StrictModel):
+    platform: SocialPlatform
+    status: Literal["manual", "manual_required"]
+    blocked: bool = False
+    fallback_used: bool = False
+    cache: Literal["hit", "miss"] = "miss"
+    message: str = Field(default="", max_length=500)
+    insight: SocialInsight | None = None
+    fetched_at: str = Field(default="", max_length=40)
+    expires_at: str = Field(default="", max_length=40)
+    ttl_seconds: int = 0
+    cache_ttl_seconds: int = 0
+
+
+class CanvaPosterSpec(StrictModel):
+    title: str = Field(default="AutoAd poster", max_length=120)
+    layout: Literal["poster", "frame", "split"] = "poster"
+    palette: Literal["cobalt", "mint", "amber", "rose", "forest"] = "cobalt"
+    language: LanguageCode = "en"
+    business_name: str = Field(default="", max_length=80)
+    occasion: str = Field(default="", max_length=120)
+    headline: str = Field(default="", max_length=160)
+    subheadline: str = Field(default="", max_length=240)
+    cta: str = Field(default="", max_length=120)
+
+    @field_validator(
+        "title",
+        "business_name",
+        "occasion",
+        "headline",
+        "subheadline",
+        "cta",
+    )
+    @classmethod
+    def strip_text(cls, value: str) -> str:
+        return value.strip()
+
+
+class CanvaVideoSpec(StrictModel):
+    title: str = Field(default="AutoAd video", max_length=120)
+    fields: dict[str, str] = Field(default_factory=dict)
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str) -> str:
+        return value.strip() or "AutoAd video"
+
+    @field_validator("fields")
+    @classmethod
+    def clean_fields(
+        cls, value: dict[str, str]
+    ) -> dict[str, str]:
+        cleaned: dict[str, str] = {}
+        for key, item in list(value.items())[:20]:
+            if not isinstance(key, str) or not isinstance(item, str):
+                continue
+            clean_key = key.strip()[:80]
+            clean_value = item.strip()[:500]
+            if clean_key and clean_value:
+                cleaned[clean_key] = clean_value
+        return cleaned
+
+
+class CanvaStatusResponse(StrictModel):
+    configured: bool = False
+    connected: bool = False
+    expired: bool = False
+    scopes: list[str] = Field(default_factory=list)
+    missing: list[str] = Field(default_factory=list)
+    video_template_configured: bool = False
+    message: str = Field(default="", max_length=300)
+
+
+class CanvaOAuthStartRequest(StrictModel):
+    return_to: str = Field(default="", max_length=500)
+
+
+class CanvaOAuthStartResponse(StrictModel):
+    authorize_url: str = Field(max_length=2000)
+
+
+class CanvaDesignResponse(StrictModel):
+    method: Literal["layered_pptx", "png", "video_template", "video_asset_fallback"]
+    design_id: str = Field(default="", max_length=160)
+    title: str = Field(default="", max_length=255)
+    edit_url: str = Field(default="", max_length=2000)
+    view_url: str = Field(default="", max_length=2000)
+    asset_id: str = Field(default="", max_length=160)
+    fallback: bool = False
+    message: str = Field(default="", max_length=500)

@@ -85,6 +85,7 @@ test('buildIdeasBody sends only profile and the latest three ads in API shape', 
       youtube: '',
       website: '',
     },
+    social_insights: [],
   })
   assert.deepEqual(
     body.recent_ads.map((ad) => ad.occasion),

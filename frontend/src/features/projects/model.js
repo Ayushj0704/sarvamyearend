@@ -60,6 +60,32 @@ export const PROFILE_LIMITS = Object.freeze({
   productLink: 500,
   productInsights: 2000,
   socialLink: 300,
+  socialInsightHandle: 80,
+  socialInsightSummary: 800,
+  socialInsightUrl: 300,
+})
+
+export const SOCIAL_INSIGHT_PLATFORMS = Object.freeze([
+  { key: 'instagram', label: 'Instagram' },
+  { key: 'linkedin', label: 'LinkedIn' },
+  { key: 'x', label: 'X' },
+  { key: 'tiktok', label: 'TikTok' },
+])
+export const SOCIAL_INSIGHT_PLATFORM_KEYS = Object.freeze(
+  SOCIAL_INSIGHT_PLATFORMS.map((platform) => platform.key),
+)
+export const SOCIAL_INSIGHT_SOURCES = Object.freeze([
+  'manual',
+  'blocked_platform_fallback',
+  'oauth',
+  'provider',
+])
+export const SOCIAL_INSIGHT_TTL_MS = 7 * 24 * 60 * 60 * 1000
+export const SOCIAL_INSIGHT_SOURCE_LABELS = Object.freeze({
+  manual: 'Manual entry',
+  blocked_platform_fallback: 'Manual fallback from link',
+  oauth: 'Official platform OAuth',
+  provider: 'Enrichment provider',
 })
 
 export const AD_LIMITS = Object.freeze({
@@ -133,6 +159,7 @@ export function createEmptyProfile() {
     productLink: '',
     productInsights: '',
     socialLinks: createEmptySocialLinks(),
+    socialInsights: createEmptySocialInsights(),
   }
 }
 
@@ -144,6 +171,94 @@ export function createEmptySocialLinks() {
     youtube: '',
     website: '',
   }
+}
+
+export function createEmptySocialInsights() {
+  return SOCIAL_INSIGHT_PLATFORMS.map(({ key }) => ({
+    platform: key,
+    handle: '',
+    profileUrl: '',
+    summary: '',
+    source: 'manual',
+    fetchedAt: '',
+    expiresAt: '',
+  }))
+}
+
+export function normalizeSocialInsights(input) {
+  const byPlatform = new Map()
+  let items = []
+  if (Array.isArray(input)) {
+    items = input.map((item) => [item?.platform, item])
+  } else if (isRecord(input)) {
+    // Accept a platform-keyed map as a tolerant import shape.
+    items = Object.entries(input).map(([key, item]) => [
+      isRecord(item) && item.platform ? item.platform : key,
+      item,
+    ])
+  }
+
+  for (const [rawPlatform, rawItem] of items) {
+    if (!isRecord(rawItem)) continue
+    const platform = asText(rawPlatform ?? rawItem.platform).toLowerCase()
+    if (!SOCIAL_INSIGHT_PLATFORM_KEYS.includes(platform)) continue
+    if (byPlatform.has(platform)) continue
+    const rawSource = asText(rawItem.source)
+    byPlatform.set(platform, {
+      platform,
+      handle: clipText(rawItem.handle, PROFILE_LIMITS.socialInsightHandle),
+      profileUrl: clipText(
+        rawItem.profileUrl ?? rawItem.profile_url,
+        PROFILE_LIMITS.socialInsightUrl,
+      ),
+      summary: clipText(rawItem.summary, PROFILE_LIMITS.socialInsightSummary),
+      source: SOCIAL_INSIGHT_SOURCES.includes(rawSource) ? rawSource : 'manual',
+      fetchedAt: toIsoDate(
+        rawItem.fetchedAt ?? rawItem.fetched_at,
+        '',
+      ),
+      expiresAt: toIsoDate(
+        rawItem.expiresAt ?? rawItem.expires_at,
+        '',
+      ),
+    })
+  }
+
+  return SOCIAL_INSIGHT_PLATFORMS.map(
+    ({ key }) =>
+      byPlatform.get(key) ?? {
+        platform: key,
+        handle: '',
+        profileUrl: '',
+        summary: '',
+        source: 'manual',
+        fetchedAt: '',
+        expiresAt: '',
+      },
+  )
+}
+
+export function isSocialInsightFilled(insight) {
+  return Boolean(
+    insight &&
+      (asText(insight.summary) ||
+        asText(insight.handle) ||
+        asText(insight.profileUrl)),
+  )
+}
+
+export function isSocialInsightStale(insight, now = Date.now()) {
+  if (!insight?.expiresAt) return false
+  const expiry = Date.parse(insight.expiresAt)
+  if (Number.isNaN(expiry)) return false
+  return expiry <= Number(now)
+}
+
+export function socialInsightSourceLabel(insight) {
+  return (
+    SOCIAL_INSIGHT_SOURCE_LABELS[insight?.source] ??
+    SOCIAL_INSIGHT_SOURCE_LABELS.manual
+  )
 }
 
 function normalizeSocialLinks(input) {
@@ -204,6 +319,7 @@ export function validateProfile(input) {
   const productLink = asText(raw.productLink)
   const productInsights = asText(raw.productInsights)
   const socialLinks = normalizeSocialLinks(raw.socialLinks)
+  const socialInsights = normalizeSocialInsights(raw.socialInsights)
   const errors = {}
 
   if (!businessName) {
@@ -236,6 +352,31 @@ export function validateProfile(input) {
       break
     }
   }
+  const rawSocialInsights = Array.isArray(raw.socialInsights)
+    ? raw.socialInsights
+    : []
+  for (const item of rawSocialInsights) {
+    if (!isRecord(item)) continue
+    const rawSummary = asText(item.summary)
+    const rawHandle = asText(item.handle)
+    const rawUrl = asText(item.profileUrl ?? item.profile_url)
+    if (rawSummary.length > PROFILE_LIMITS.socialInsightSummary) {
+      errors.socialInsights = `Keep each social insight under ${PROFILE_LIMITS.socialInsightSummary} characters.`
+      break
+    }
+    if (rawHandle.length > PROFILE_LIMITS.socialInsightHandle) {
+      errors.socialInsights = `Keep each social handle under ${PROFILE_LIMITS.socialInsightHandle} characters.`
+      break
+    }
+    if (rawUrl.length > PROFILE_LIMITS.socialInsightUrl) {
+      errors.socialInsights = `Keep each social profile link under ${PROFILE_LIMITS.socialInsightUrl} characters.`
+      break
+    }
+    if (rawUrl && !/^https?:\/\//i.test(rawUrl)) {
+      errors.socialInsights = 'Start each social profile link with http:// or https://.'
+      break
+    }
+  }
 
   if (!TONE_VALUES.includes(tone)) {
     errors.tone = 'Choose a tone for your business.'
@@ -259,6 +400,7 @@ export function validateProfile(input) {
           productLink,
           productInsights,
           socialLinks,
+          socialInsights,
         }
       : null,
   }
@@ -285,6 +427,7 @@ export function normalizeProfile(input) {
     productLink: clipText(raw.productLink, PROFILE_LIMITS.productLink),
     productInsights: clipText(raw.productInsights, PROFILE_LIMITS.productInsights),
     socialLinks: normalizeSocialLinks(raw.socialLinks),
+    socialInsights: normalizeSocialInsights(raw.socialInsights),
   }
 }
 

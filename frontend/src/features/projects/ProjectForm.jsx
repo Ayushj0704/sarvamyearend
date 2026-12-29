@@ -1,14 +1,20 @@
-import { useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { AppLink } from '../../app/router.jsx'
 import Notice from '../../components/Notice.jsx'
 import Spinner from '../../components/Spinner.jsx'
 import { ApiError } from '../../lib/api.js'
-import { requestLinkPreview } from '../ads/api.js'
+import { requestLinkPreview, requestSocialPreview } from '../ads/api.js'
 import {
   LANGUAGES,
   PROFILE_LIMITS,
+  SOCIAL_INSIGHT_PLATFORMS,
+  SOCIAL_INSIGHT_TTL_MS,
   TONES,
   createEmptyProfile,
+  isSocialInsightFilled,
+  isSocialInsightStale,
+  normalizeSocialInsights,
+  socialInsightSourceLabel,
   supportsVoiceover,
   validateProfile,
 } from './model.js'
@@ -33,6 +39,17 @@ function FieldError({ id, children }) {
   )
 }
 
+function formatSocialInsightDate(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return date.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
 function ProjectForm({
   initialProfile,
   submitLabel,
@@ -42,13 +59,23 @@ function ProjectForm({
   submitError = '',
 }) {
   const idPrefix = useId()
+  const mountedRef = useRef(true)
+  useEffect(
+    () => () => {
+      mountedRef.current = false
+    },
+    [],
+  )
   const [values, setValues] = useState(() => ({
     ...createEmptyProfile(),
     ...(initialProfile ?? {}),
+    socialInsights: normalizeSocialInsights(initialProfile?.socialInsights),
   }))
   const [errors, setErrors] = useState({})
   const [linkStatus, setLinkStatus] = useState(null)
   const [isReadingLink, setIsReadingLink] = useState(false)
+  const [socialBusy, setSocialBusy] = useState('')
+  const [socialFeedback, setSocialFeedback] = useState({})
 
   function handleChange(event) {
     const { name, value } = event.target
@@ -74,6 +101,161 @@ function ProjectForm({
         delete next.socialLinks
         return next
       })
+    }
+  }
+
+  function clearSocialFeedback(platform) {
+    setSocialFeedback((current) => {
+      if (!current[platform]) return current
+      const next = { ...current }
+      delete next[platform]
+      return next
+    })
+  }
+
+  function handleSocialInsightChange(platform, field, value) {
+    setValues((current) => ({
+      ...current,
+      socialInsights: normalizeSocialInsights(current.socialInsights).map(
+        (item) => {
+          if (item.platform !== platform) return item
+          if (field === 'summary' || field === 'profileUrl') {
+            const now = new Date()
+            const nextSummary = field === 'summary' ? value : item.summary
+            const hasSummary = Boolean(nextSummary.trim())
+            return {
+              ...item,
+              [field]: value,
+              source: 'manual',
+              fetchedAt: hasSummary ? now.toISOString() : '',
+              expiresAt: hasSummary
+                ? new Date(now.getTime() + SOCIAL_INSIGHT_TTL_MS).toISOString()
+                : '',
+            }
+          }
+          return { ...item, [field]: value }
+        },
+      ),
+    }))
+    if (errors.socialInsights) {
+      setErrors((current) => {
+        const next = { ...current }
+        delete next.socialInsights
+        return next
+      })
+    }
+    clearSocialFeedback(platform)
+  }
+
+  function handleClearSocialInsight(platform) {
+    setValues((current) => ({
+      ...current,
+      socialInsights: normalizeSocialInsights(current.socialInsights).map(
+        (item) =>
+          item.platform === platform
+            ? {
+                platform,
+                handle: '',
+                profileUrl: '',
+                summary: '',
+                source: 'manual',
+                fetchedAt: '',
+                expiresAt: '',
+              }
+            : item,
+      ),
+    }))
+    clearSocialFeedback(platform)
+    if (errors.socialInsights) {
+      setErrors((current) => {
+        const next = { ...current }
+        delete next.socialInsights
+        return next
+      })
+    }
+  }
+
+  async function handleSaveSocialInsight(platform) {
+    const currentInsight = normalizeSocialInsights(values.socialInsights).find(
+      (item) => item.platform === platform,
+    )
+    if (!currentInsight) return
+    const url = currentInsight.profileUrl.trim()
+    const summary = currentInsight.summary.trim()
+    if (!url && !summary && !currentInsight.handle.trim()) {
+      setSocialFeedback((current) => ({
+        ...current,
+        [platform]: {
+          tone: 'warning',
+          message: 'Add a profile link or type social insights first.',
+        },
+      }))
+      return
+    }
+    if (url && !/^https?:\/\//i.test(url)) {
+      setSocialFeedback((current) => ({
+        ...current,
+        [platform]: {
+          tone: 'error',
+          message: 'Start the profile link with http:// or https://.',
+        },
+      }))
+      return
+    }
+
+    setSocialBusy(platform)
+    clearSocialFeedback(platform)
+    try {
+      const result = await requestSocialPreview({
+        platform,
+        url,
+        manualText: summary,
+      })
+      if (!mountedRef.current) return
+      const nextInsight = result?.insight
+      if (nextInsight) {
+        setValues((current) => ({
+          ...current,
+          socialInsights: normalizeSocialInsights(current.socialInsights).map(
+            (item) =>
+              item.platform === platform
+                ? {
+                    ...item,
+                    handle: item.handle || nextInsight.handle || '',
+                    profileUrl: nextInsight.profile_url || item.profileUrl,
+                    summary: nextInsight.summary || item.summary,
+                    source: nextInsight.source || 'manual',
+                    fetchedAt: nextInsight.fetched_at || '',
+                    expiresAt: nextInsight.expires_at || '',
+                  }
+                : item,
+          ),
+        }))
+      }
+      setSocialFeedback((current) => ({
+        ...current,
+        [platform]: {
+          tone: result?.status === 'manual_required' ? 'warning' : 'info',
+          message:
+            result?.message ||
+            (result?.status === 'manual_required'
+              ? 'Paste what you want ads to know, then save these insights.'
+              : 'Social insights saved.'),
+        },
+      }))
+    } catch (caught) {
+      setSocialFeedback((current) => ({
+        ...current,
+        [platform]: {
+          tone: 'error',
+          message:
+            caught instanceof ApiError
+              ? caught.message
+              : 'Could not check that link. You can still type and save insights manually.',
+        },
+      }))
+    } finally {
+      if (mountedRef.current) setSocialBusy('')
     }
   }
 
@@ -156,6 +338,7 @@ function ProjectForm({
   const helpId = (name) => `${idPrefix}-${name}-help`
   const describedBy = (name) =>
     [errors[name] ? errorId(name) : null, helpId(name)].filter(Boolean).join(' ')
+  const socialInsightValues = normalizeSocialInsights(values.socialInsights)
 
   return (
     <form noValidate onSubmit={handleSubmit} className="space-y-7">
@@ -373,6 +556,180 @@ function ProjectForm({
             ))}
           </div>
           <FieldError id={errorId('socialLinks')}>{errors.socialLinks}</FieldError>
+        </details>
+
+        <details className="mt-4 rounded-2xl border border-ink/10 bg-paper-light/50 p-4">
+          <summary className="cursor-pointer text-sm font-semibold text-ink">
+            Social insights (optional)
+          </summary>
+          <p className="mt-2 text-sm text-ink-soft">
+            Instagram, LinkedIn, X and TikTok need a login for profile details,
+            so AutoAd never scrapes them. Paste what you want ads to know, or
+            check a link to save a manual fallback. Saved insights guide ideas,
+            captions and media direction.
+          </p>
+          <div className="mt-4 grid gap-4 lg:grid-cols-2">
+            {SOCIAL_INSIGHT_PLATFORMS.map(({ key, label }) => {
+              const insight = socialInsightValues.find(
+                (item) => item.platform === key,
+              ) ?? {
+                platform: key,
+                handle: '',
+                profileUrl: '',
+                summary: '',
+                source: 'manual',
+                fetchedAt: '',
+                expiresAt: '',
+              }
+              const hasContent = isSocialInsightFilled(insight)
+              const stale = isSocialInsightStale(insight)
+              const expiry = formatSocialInsightDate(insight.expiresAt)
+              const feedback = socialFeedback[key]
+              const busy = socialBusy === key
+              return (
+                <div
+                  key={key}
+                  className="rounded-xl border border-ink/10 bg-white p-3.5"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-ink">
+                      {label} insights
+                    </p>
+                    {hasContent ? (
+                      <span className="ui-tag">
+                        {socialInsightSourceLabel(insight)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor={fieldId(`social-insight-${key}-url`)}
+                        className="block text-xs font-semibold text-ink-soft"
+                      >
+                        {label} profile link (optional)
+                      </label>
+                      <input
+                        id={fieldId(`social-insight-${key}-url`)}
+                        type="url"
+                        inputMode="url"
+                        value={insight.profileUrl}
+                        onChange={(event) =>
+                          handleSocialInsightChange(
+                            key,
+                            'profileUrl',
+                            event.target.value,
+                          )
+                        }
+                        maxLength={PROFILE_LIMITS.socialInsightUrl}
+                        placeholder="https://"
+                        className={`mt-1.5 ${fieldClass(errors.socialInsights)}`}
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor={fieldId(`social-insight-${key}-handle`)}
+                        className="block text-xs font-semibold text-ink-soft"
+                      >
+                        Handle (optional)
+                      </label>
+                      <input
+                        id={fieldId(`social-insight-${key}-handle`)}
+                        type="text"
+                        value={insight.handle}
+                        onChange={(event) =>
+                          handleSocialInsightChange(
+                            key,
+                            'handle',
+                            event.target.value,
+                          )
+                        }
+                        maxLength={PROFILE_LIMITS.socialInsightHandle}
+                        placeholder="@yourbrand"
+                        className={`mt-1.5 ${fieldClass(errors.socialInsights)}`}
+                      />
+                    </div>
+                  </div>
+                  <div className="mt-3">
+                    <label
+                      htmlFor={fieldId(`social-insight-${key}-summary`)}
+                      className="block text-xs font-semibold text-ink-soft"
+                    >
+                      {label} notes for ads
+                    </label>
+                    <textarea
+                      id={fieldId(`social-insight-${key}-summary`)}
+                      rows={2}
+                      value={insight.summary}
+                      onChange={(event) =>
+                        handleSocialInsightChange(
+                          key,
+                          'summary',
+                          event.target.value,
+                        )
+                      }
+                      maxLength={PROFILE_LIMITS.socialInsightSummary}
+                      placeholder="Audience, content themes and what ads should reflect"
+                      className={`mt-1.5 resize-y ${fieldClass(errors.socialInsights)}`}
+                    />
+                  </div>
+                  {hasContent ? (
+                    <p
+                      className="mt-2 text-xs leading-relaxed text-ink-soft"
+                      data-testid={`social-insight-status-${key}`}
+                    >
+                      {socialInsightSourceLabel(insight)}
+                      {insight.expiresAt
+                        ? stale
+                          ? `. Review or save again to refresh${expiry ? ` after ${expiry}` : ''}.`
+                          : expiry
+                            ? `. Current until ${expiry}.`
+                            : '.'
+                        : '.'}
+                    </p>
+                  ) : null}
+                  <div className="mt-3 flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => handleSaveSocialInsight(key)}
+                      disabled={Boolean(socialBusy)}
+                      className="inline-flex min-h-10 items-center justify-center gap-2 rounded-full border border-ink/15 bg-white px-4 py-2 text-xs font-semibold text-ink transition-colors hover:bg-paper-light focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cobalt disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {busy ? <Spinner className="h-4 w-4" /> : null}
+                      {busy
+                        ? 'Checking'
+                        : insight.profileUrl
+                          ? 'Check link'
+                          : 'Save insights'}
+                    </button>
+                    {hasContent ? (
+                      <button
+                        type="button"
+                        onClick={() => handleClearSocialInsight(key)}
+                        disabled={Boolean(socialBusy)}
+                        className="ui-quiet-link rounded-lg text-xs font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-cobalt disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        Clear
+                      </button>
+                    ) : null}
+                  </div>
+                  {feedback ? (
+                    <div className="mt-3">
+                      <Notice
+                        tone={feedback.tone}
+                        onDismiss={() => clearSocialFeedback(key)}
+                      >
+                        {feedback.message}
+                      </Notice>
+                    </div>
+                  ) : null}
+                </div>
+              )
+            })}
+          </div>
+          <FieldError id={errorId('socialInsights')}>
+            {errors.socialInsights}
+          </FieldError>
         </details>
       </div>
 

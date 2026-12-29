@@ -10,6 +10,15 @@ import {
 } from '../../lib/share.js'
 import { requestVideoAd } from './api.js'
 import {
+  buildCanvaPosterSpec,
+  buildCanvaVideoSpec,
+  disconnectCanva,
+  requestCanvaPosterImport,
+  requestCanvaStatus,
+  requestCanvaVideoImport,
+  startCanvaConnect,
+} from './canvaApi.js'
+import {
   IMAGE_AD_TEMPLATES,
   canvasToBlob,
   drawImageAd,
@@ -125,16 +134,73 @@ function loadImageElement(url) {
   })
 }
 
+function safeExternalUrl(value) {
+  if (typeof value !== 'string' || !value.trim()) return ''
+  try {
+    const parsed = new URL(value)
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return ''
+    return parsed.toString()
+  } catch {
+    return ''
+  }
+}
+
 function openExternalUrl(url) {
+  const safeUrl = safeExternalUrl(url)
+  if (!safeUrl) return false
   try {
     if (typeof window === 'undefined' || typeof window.open !== 'function') {
       return false
     }
-    window.open(url, '_blank', 'noopener,noreferrer')
+    window.open(safeUrl, '_blank', 'noopener,noreferrer')
     return true
   } catch {
     return false
   }
+}
+
+function normalizeCanvaStatus(data) {
+  return {
+    loading: false,
+    configured: Boolean(data?.configured),
+    connected: Boolean(data?.connected),
+    expired: Boolean(data?.expired),
+    videoTemplateConfigured: Boolean(data?.video_template_configured),
+    message:
+      typeof data?.message === 'string' && data.message.trim()
+        ? data.message.trim()
+        : '',
+  }
+}
+
+function currentCanvaReturnTo() {
+  if (typeof window === 'undefined' || !window.location) return '/projects'
+  const params = new URLSearchParams(window.location.search || '')
+  params.delete('canva')
+  params.delete('canva_message')
+  const query = params.toString()
+  return `${window.location.pathname || '/projects'}${query ? `?${query}` : ''}`
+}
+
+function readCanvaCallbackNotice() {
+  if (typeof window === 'undefined') return null
+  const params = new URLSearchParams(window.location.search || '')
+  const result = params.get('canva')
+  if (result === 'connected') {
+    return {
+      tone: 'info',
+      message: 'Canva connected. Use Open in Canva on a poster or video.',
+    }
+  }
+  if (result === 'error') {
+    return {
+      tone: 'warning',
+      message:
+        params.get('canva_message') ||
+        'Canva connection did not finish. Download for Canva still works.',
+    }
+  }
+  return null
 }
 
 function fileForShare(blob, filename) {
@@ -212,6 +278,16 @@ function AdMediaStudio({
   })
   const [videoBusy, setVideoBusy] = useState(false)
   const [videoNotice, setVideoNotice] = useState(null)
+  const [canvaStatus, setCanvaStatus] = useState({
+    loading: true,
+    configured: false,
+    connected: false,
+    expired: false,
+    videoTemplateConfigured: false,
+    message: 'Checking Canva connection...',
+  })
+  const [canvaActionBusy, setCanvaActionBusy] = useState('')
+  const [canvaNotice, setCanvaNotice] = useState(readCanvaCallbackNotice)
 
   const [socialHandles, setSocialHandles] = useState(() =>
     getSocialHandles(projectId),
@@ -239,6 +315,25 @@ function AdMediaStudio({
 
   const imageFilename = imageAdFilename(ad, templateId)
   const videoFilename = videoAdFilename(ad)
+  const canvaReady = Boolean(
+    !canvaStatus.loading &&
+      canvaStatus.configured &&
+      canvaStatus.connected &&
+      !canvaStatus.expired,
+  )
+  const canvaButtonLabel = canvaReady ? 'Open in Canva' : 'Download for Canva'
+  const imageCanvaHelp = canvaReady
+    ? 'Opens this poster in Canva as an editable layered design when possible and copies your caption. If Canva cannot finish, the PNG is downloaded as a fallback.'
+    : canvaStatus.configured
+      ? 'Downloads the PNG and copies your caption. Connect Canva to open editable posters directly; you can still upload the downloaded file in Canva.'
+      : 'Downloads the PNG and copies your caption. Canva does not currently receive AutoAd designs as editable canvases without Canva Connect API credentials; upload the downloaded file in Canva to edit it.'
+  const videoCanvaHelp = canvaReady
+    ? canvaStatus.videoTemplateConfigured
+      ? 'Uploads the MP4 to Canva and opens your configured Brand Template with editable text fields. Copies your caption. If Canva cannot finish, the MP4 is downloaded as a fallback.'
+      : 'Uploads the MP4 to Canva projects and copies your caption. Editable video text needs a configured Canva Brand Template; otherwise the MP4 is downloaded as a fallback.'
+    : canvaStatus.configured
+      ? 'Downloads the MP4 and copies your caption. Connect Canva to upload videos directly; you can still upload the downloaded file in Canva.'
+      : 'Downloads the MP4 and copies your caption. Canva does not currently receive AutoAd videos as editable timelines without Canva Connect API credentials; upload the downloaded file in Canva to edit it.'
   const includeVoiceover = voiceoverBlob
     ? audioChoice.blob === voiceoverBlob
       ? audioChoice.include
@@ -341,6 +436,116 @@ function AdMediaStudio({
       releaseFinalImageUrl()
     }
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+
+    async function loadCanvaStatus() {
+      try {
+        const status = await requestCanvaStatus()
+        if (cancelled || !mountedRef.current) return
+        setCanvaStatus(normalizeCanvaStatus(status))
+      } catch {
+        if (cancelled || !mountedRef.current) return
+        setCanvaStatus({
+          loading: false,
+          configured: false,
+          connected: false,
+          expired: false,
+          videoTemplateConfigured: false,
+          message: 'Canva status is unavailable right now. Download for Canva still works.',
+        })
+      }
+    }
+
+    loadCanvaStatus()
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search || '')
+      const result = params.get('canva')
+      if (result) {
+        params.delete('canva')
+        params.delete('canva_message')
+        const query = params.toString()
+        try {
+          window.history.replaceState(
+            {},
+            '',
+            `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash || ''}`,
+          )
+        } catch {
+          // Keep the current URL when the browser blocks history updates.
+        }
+      }
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  async function handleCanvaConnect() {
+    if (canvaActionBusy) return
+    setCanvaActionBusy('connect')
+    setCanvaNotice(null)
+    try {
+      const result = await startCanvaConnect({
+        returnTo: currentCanvaReturnTo(),
+      })
+      const authorizeUrl = safeExternalUrl(result?.authorize_url)
+      if (!authorizeUrl) {
+        setCanvaNotice({
+          tone: 'error',
+          message: 'Canva did not return a sign-in link. Try again.',
+        })
+        return
+      }
+      if (typeof window !== 'undefined' && window.location) {
+        window.location.assign(authorizeUrl)
+      }
+    } catch (caught) {
+      if (!mountedRef.current) return
+      setCanvaNotice({
+        tone: 'error',
+        message:
+          caught instanceof ApiError
+            ? caught.message
+            : 'Could not start the Canva connection. Download for Canva still works.',
+      })
+    } finally {
+      if (mountedRef.current) setCanvaActionBusy('')
+    }
+  }
+
+  async function handleCanvaDisconnect() {
+    if (canvaActionBusy) return
+    setCanvaActionBusy('disconnect')
+    setCanvaNotice(null)
+    try {
+      await disconnectCanva()
+      if (!mountedRef.current) return
+      setCanvaStatus((current) => ({
+        ...current,
+        connected: false,
+        expired: false,
+        message:
+          'Canva is disconnected. Download for Canva still downloads the file and copies your caption.',
+      }))
+      setCanvaNotice({
+        tone: 'info',
+        message: 'Canva disconnected. Download for Canva still works.',
+      })
+    } catch (caught) {
+      if (!mountedRef.current) return
+      setCanvaNotice({
+        tone: 'error',
+        message:
+          caught instanceof ApiError
+            ? caught.message
+            : 'Could not disconnect Canva right now. Try again.',
+      })
+    } finally {
+      if (mountedRef.current) setCanvaActionBusy('')
+    }
+  }
 
   // Restore photo, video and finalized post details from this browser.
   useEffect(() => {
@@ -761,6 +966,87 @@ function AdMediaStudio({
     try {
       const blob = await drawCurrentImage()
       if (!mountedRef.current) return
+
+      if (canvaReady) {
+        try {
+          const result = await requestCanvaPosterImport({
+            pngBlob: blob,
+            photoBlob: photo.file,
+            spec: buildCanvaPosterSpec({ ad, profile, templateId }),
+          })
+          if (!mountedRef.current) return
+          const editUrl = safeExternalUrl(result?.edit_url)
+          if (editUrl) {
+            const opened = openExternalUrl(editUrl)
+            const copied = await copyTextToClipboard(currentCompletePostText())
+            if (!mountedRef.current) return
+            setImageNotice({
+              tone: 'info',
+              message: opened
+                ? copied
+                  ? 'Canva opened your poster and the caption was copied.'
+                  : 'Canva opened your poster.'
+                : copied
+                  ? 'Your Canva poster is ready and the caption was copied.'
+                  : 'Your Canva poster is ready.',
+              url: editUrl,
+            })
+            return
+          }
+          const resultMessage =
+            typeof result?.message === 'string' && result.message.trim()
+              ? result.message.trim()
+              : 'Canva did not return an edit link.'
+          const downloaded = downloadBlob(blob, imageFilename)
+          const copied = await copyTextToClipboard(currentCompletePostText())
+          if (!mountedRef.current) return
+          if (!downloaded) {
+            setImageNotice({
+              tone: 'error',
+              message:
+                'Could not download the image for Canva. Use Download PNG, then upload it in Canva.',
+            })
+            return
+          }
+          setImageNotice({
+            tone: 'warning',
+            message: `Canva handoff: image downloaded${copied ? ' and caption copied' : ''}. ${resultMessage} Use the downloaded PNG in Canva instead.`,
+          })
+          return
+        } catch (caught) {
+          if (!mountedRef.current) return
+          if (caught instanceof ApiError && caught.status === 401) {
+            setCanvaStatus((current) => ({
+              ...current,
+              connected: false,
+              expired: true,
+              message:
+                'Your Canva session expired. Connect Canva again to keep editing.',
+            }))
+          }
+          const reason =
+            caught instanceof ApiError
+              ? caught.message
+              : 'Canva direct editing was unavailable.'
+          const downloaded = downloadBlob(blob, imageFilename)
+          const copied = await copyTextToClipboard(currentCompletePostText())
+          if (!mountedRef.current) return
+          if (!downloaded) {
+            setImageNotice({
+              tone: 'error',
+              message:
+                'Could not download the image for Canva. Use Download PNG, then upload it in Canva.',
+            })
+            return
+          }
+          setImageNotice({
+            tone: 'warning',
+            message: `Canva handoff: image downloaded${copied ? ' and caption copied' : ''}. ${reason} Use the downloaded PNG in Canva instead.`,
+          })
+          return
+        }
+      }
+
       const downloaded = downloadBlob(blob, imageFilename)
       const copied = await copyTextToClipboard(currentCompletePostText())
       if (!mountedRef.current) return
@@ -772,11 +1058,16 @@ function AdMediaStudio({
         })
         return
       }
+      const suffix = canvaStatus.configured
+        ? canvaStatus.expired
+          ? ' Your Canva session expired; connect Canva again to edit directly.'
+          : ' Connect Canva first to open posters directly; upload the PNG in Canva to edit it.'
+        : ' Direct loading into an editable Canva canvas needs Canva Connect API credentials, which are not configured. Upload the PNG in Canva to edit it.'
       setImageNotice({
         tone: 'info',
         message: copied
-          ? 'Canva handoff: image downloaded and caption copied. Direct loading into an editable Canva canvas needs Canva Connect API credentials, which are not configured. Upload the PNG in Canva to edit it.'
-          : 'Canva handoff: image downloaded. Direct loading into an editable Canva canvas needs Canva Connect API credentials, which are not configured. Upload the PNG in Canva to edit it.',
+          ? `Canva handoff: image downloaded and caption copied.${suffix}`
+          : `Canva handoff: image downloaded.${suffix}`,
       })
     } catch (caught) {
       setImageNotice({
@@ -1021,22 +1312,121 @@ function AdMediaStudio({
   async function handleOpenVideoInCanva() {
     if (!video.blob || videoBusy) return
     setVideoNotice(null)
-    const downloaded = downloadBlob(video.blob, videoFilename)
-    const copied = await copyTextToClipboard(currentCompletePostText())
-    if (!downloaded) {
+    setVideoBusy(true)
+    try {
+      if (canvaReady) {
+        try {
+          const result = await requestCanvaVideoImport({
+            videoBlob: video.blob,
+            spec: buildCanvaVideoSpec({ ad, profile }),
+          })
+          if (!mountedRef.current) return
+          const editUrl = safeExternalUrl(result?.edit_url)
+          if (editUrl) {
+            const opened = openExternalUrl(editUrl)
+            const copied = await copyTextToClipboard(currentCompletePostText())
+            if (!mountedRef.current) return
+            setVideoNotice({
+              tone: 'info',
+              message: opened
+                ? copied
+                  ? 'Canva opened your video design and the caption was copied.'
+                  : 'Canva opened your video design.'
+                : copied
+                  ? 'Your Canva video design is ready and the caption was copied.'
+                  : 'Your Canva video design is ready.',
+              url: editUrl,
+            })
+            return
+          }
+          const resultMessage =
+            typeof result?.message === 'string' && result.message.trim()
+              ? result.message.trim()
+              : 'Canva did not return an editable video design.'
+          const downloaded = downloadBlob(video.blob, videoFilename)
+          const copied = await copyTextToClipboard(currentCompletePostText())
+          if (!mountedRef.current) return
+          if (!downloaded) {
+            setVideoNotice({
+              tone: 'error',
+              message:
+                'Could not download the video for Canva. Use Download MP4, then upload it in Canva.',
+            })
+            return
+          }
+          setVideoNotice({
+            tone: 'warning',
+            message: `Canva handoff: video downloaded${copied ? ' and caption copied' : ''}. ${resultMessage}`,
+          })
+          return
+        } catch (caught) {
+          if (!mountedRef.current) return
+          if (caught instanceof ApiError && caught.status === 401) {
+            setCanvaStatus((current) => ({
+              ...current,
+              connected: false,
+              expired: true,
+              message:
+                'Your Canva session expired. Connect Canva again to keep editing.',
+            }))
+          }
+          const reason =
+            caught instanceof ApiError
+              ? caught.message
+              : 'Canva direct editing was unavailable.'
+          const downloaded = downloadBlob(video.blob, videoFilename)
+          const copied = await copyTextToClipboard(currentCompletePostText())
+          if (!mountedRef.current) return
+          if (!downloaded) {
+            setVideoNotice({
+              tone: 'error',
+              message:
+                'Could not download the video for Canva. Use Download MP4, then upload it in Canva.',
+            })
+            return
+          }
+          setVideoNotice({
+            tone: 'warning',
+            message: `Canva handoff: video downloaded${copied ? ' and caption copied' : ''}. ${reason} Upload the downloaded MP4 in Canva to edit it.`,
+          })
+          return
+        }
+      }
+
+      const downloaded = downloadBlob(video.blob, videoFilename)
+      const copied = await copyTextToClipboard(currentCompletePostText())
+      if (!mountedRef.current) return
+      if (!downloaded) {
+        setVideoNotice({
+          tone: 'error',
+          message:
+            'Could not download the video for Canva. Use Download MP4, then upload it in Canva.',
+        })
+        return
+      }
+      const suffix = canvaStatus.configured
+        ? canvaStatus.expired
+          ? ' Your Canva session expired; connect Canva again to edit directly.'
+          : ' Connect Canva first to open videos directly; upload the MP4 in Canva to edit it.'
+        : ' Direct loading into an editable Canva video timeline needs Canva Connect API credentials, which are not configured. Upload the MP4 in Canva to edit it.'
+      setVideoNotice({
+        tone: 'info',
+        message: copied
+          ? `Canva handoff: video downloaded and caption copied.${suffix}`
+          : `Canva handoff: video downloaded.${suffix}`,
+      })
+    } catch (caught) {
+      if (!mountedRef.current) return
       setVideoNotice({
         tone: 'error',
         message:
-          'Could not download the video for Canva. Use Download MP4, then upload it in Canva.',
+          caught instanceof Error
+            ? caught.message
+            : 'Could not prepare the video for Canva. Please try again.',
       })
-      return
+    } finally {
+      if (mountedRef.current) setVideoBusy(false)
     }
-    setVideoNotice({
-      tone: 'info',
-      message: copied
-        ? 'Canva handoff: video downloaded and caption copied. Direct loading into an editable Canva video timeline needs Canva Connect API credentials, which are not configured. Upload the MP4 in Canva to edit it.'
-        : 'Canva handoff: video downloaded. Direct loading into an editable Canva video timeline needs Canva Connect API credentials, which are not configured. Upload the MP4 in Canva to edit it.',
-    })
   }
 
   function handleFinalizeVideo() {
@@ -1365,6 +1755,64 @@ function AdMediaStudio({
         ad. Both use the saved ad text and your business name.
       </p>
 
+      <div className="mt-4 rounded-2xl border border-ink/10 bg-paper-light/60 p-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-ink">
+              Canva direct editing (optional)
+            </p>
+            <p className="mt-0.5 text-xs leading-relaxed text-ink-soft">
+              {canvaStatus.loading
+                ? 'Checking Canva connection...'
+                : canvaStatus.message ||
+                  (canvaReady
+                    ? 'Canva is connected for direct poster and video handoff.'
+                    : 'Download for Canva remains available.')}
+            </p>
+          </div>
+          {!canvaStatus.loading && canvaStatus.configured ? (
+            canvaReady ? (
+              <button
+                type="button"
+                onClick={handleCanvaDisconnect}
+                disabled={Boolean(canvaActionBusy)}
+                className={SECONDARY_BUTTON}
+              >
+                {canvaActionBusy === 'disconnect' ? <Spinner /> : null}
+                Disconnect Canva
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleCanvaConnect}
+                disabled={Boolean(canvaActionBusy)}
+                className={SECONDARY_BUTTON}
+              >
+                {canvaActionBusy === 'connect' ? <Spinner /> : null}
+                {canvaStatus.expired ? 'Reconnect Canva' : 'Connect Canva'}
+              </button>
+            )
+          ) : null}
+        </div>
+        {canvaReady ? (
+          <p className="mt-2 text-xs leading-relaxed text-ink-soft/80">
+            {canvaStatus.videoTemplateConfigured
+              ? 'Posters open as editable designs in Canva. Videos open in your configured Canva Brand Template with editable text fields.'
+              : 'Posters open as editable designs in Canva. Videos upload to Canva projects, and editable video text needs a configured Brand Template.'}
+          </p>
+        ) : null}
+        {canvaNotice ? (
+          <div className="mt-3">
+            <Notice
+              tone={canvaNotice.tone}
+              onDismiss={() => setCanvaNotice(null)}
+            >
+              {canvaNotice.message}
+            </Notice>
+          </div>
+        ) : null}
+      </div>
+
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <input
           ref={fileInputRef}
@@ -1564,6 +2012,19 @@ function AdMediaStudio({
                   onDismiss={() => setImageNotice(null)}
                 >
                   {imageNotice.message}
+                  {imageNotice.url ? (
+                    <>
+                      {' '}
+                      <a
+                        href={imageNotice.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-semibold underline underline-offset-4"
+                      >
+                        Open Canva design
+                      </a>
+                    </>
+                  ) : null}
                 </Notice>
               </div>
             ) : null}
@@ -1600,16 +2061,14 @@ function AdMediaStudio({
                 disabled={disabled || imageBusy || !imageReady}
                 className={SECONDARY_BUTTON}
                 aria-label="Open in Canva"
-                title="Download for Canva"
+                title={canvaButtonLabel}
               >
-                Download for Canva
+                {imageBusy ? <Spinner /> : null}
+                {canvaButtonLabel}
               </button>
             </div>
             <p className="mt-2 text-xs leading-relaxed text-ink-soft/80">
-              Downloads the PNG and copies your caption. Canva does not
-              currently receive AutoAd designs as editable canvases without
-              Canva Connect API credentials; upload the downloaded file in
-              Canva to edit it.
+              {imageCanvaHelp}
             </p>
           </div>
 
@@ -1693,16 +2152,14 @@ function AdMediaStudio({
                     disabled={disabled || videoBusy}
                     className={SECONDARY_BUTTON}
                     aria-label="Open in Canva"
-                    title="Download for Canva"
+                    title={canvaButtonLabel}
                   >
-                    Download for Canva
+                    {videoBusy ? <Spinner /> : null}
+                    {canvaButtonLabel}
                   </button>
                 </div>
                 <p className="mt-2 text-xs leading-relaxed text-ink-soft/80">
-                  Downloads the MP4 and copies your caption. Canva does not
-                  currently receive AutoAd videos as editable timelines without
-                  Canva Connect API credentials; upload the downloaded file in
-                  Canva to edit it.
+                  {videoCanvaHelp}
                 </p>
               </div>
             ) : (
@@ -1762,6 +2219,19 @@ function AdMediaStudio({
                   onDismiss={() => setVideoNotice(null)}
                 >
                   {videoNotice.message}
+                  {videoNotice.url ? (
+                    <>
+                      {' '}
+                      <a
+                        href={videoNotice.url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="font-semibold underline underline-offset-4"
+                      >
+                        Open Canva design
+                      </a>
+                    </>
+                  ) : null}
                 </Notice>
               </div>
             ) : null}

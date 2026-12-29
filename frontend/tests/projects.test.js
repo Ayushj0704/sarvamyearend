@@ -7,6 +7,7 @@ import {
   PROMPT_HISTORY_LIMIT,
   buildPromptContext,
   createEmptyProfile,
+  createEmptySocialInsights,
   createEmptyStore,
   createProject,
   createSavedAd,
@@ -99,6 +100,7 @@ test('profile defaults and strict validation', () => {
       youtube: '',
       website: '',
     },
+    socialInsights: createEmptySocialInsights(),
   })
 
   const empty = validateProfile({})
@@ -147,6 +149,7 @@ test('profile defaults and strict validation', () => {
       youtube: '',
       website: '',
     },
+    socialInsights: createEmptySocialInsights(),
   })
 })
 
@@ -186,6 +189,7 @@ test('createProject creates a clean project and rejects incomplete profiles', ()
         youtube: '',
         website: '',
       },
+      socialInsights: createEmptySocialInsights(),
     },
     ads: [],
   })
@@ -507,6 +511,7 @@ test('saveStore accepts valid data regardless of object key order', () => {
         id: ad.id,
       })),
       profile: {
+        socialInsights: project.profile.socialInsights,
         socialLinks: project.profile.socialLinks,
         productInsights: project.profile.productInsights,
         productLink: project.profile.productLink,

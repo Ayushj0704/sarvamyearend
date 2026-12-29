@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from .api import ads, health, links, speech, video
+from .api import ads, canva, health, links, social, speech, video
 from .config import FRONTEND_DIST
 from .errors import validation_exception_handler
 
@@ -58,6 +58,8 @@ def create_app() -> FastAPI:
     application.include_router(speech.router)
     application.include_router(video.router)
     application.include_router(links.router)
+    application.include_router(social.router)
+    application.include_router(canva.router)
     _mount_frontend(application)
 
     return application

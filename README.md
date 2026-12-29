@@ -17,8 +17,12 @@ discounts, claims or urgency.
   one ad language. Create, edit, view, and keep each business separate. Optional product
   page and social links can be saved; reading a public product page fills editable product
   details, which are sent with the profile as grounded context for ideas, ad copy and
-  creative direction. Social links stay user-provided context. The AutoAd interface stays
-  in English; the ad language choice applies to generated ads, posters and video text.
+  creative direction. Social links stay user-provided context. Social insights for
+  Instagram, LinkedIn, X and TikTok can be typed or saved as a safe manual fallback for a
+  profile link, with source labels and a 7-day freshness reminder; confirmed notes feed
+  ideas, ad copy, revisions and media direction as owner-provided context. The AutoAd
+  interface stays in English; the ad language choice applies to generated ads, posters
+  and video text.
 - **Occasion → ideas → ad**: type or record up to 30 seconds, edit the transcript, check
   an optional idea-notes playbook, get 3–5 campaign ideas with a short reason, pick one,
   and get four finished pieces: Instagram caption, WhatsApp message, video script and
@@ -56,11 +60,26 @@ discounts, claims or urgency.
   WhatsApp and X download the real PNG or MP4 and copy the caption before opening their
   share links, so the post is never text-only. Unattended direct posting needs each
   platform's API credentials and OAuth and is not configured.
-- **Canva handoff**: image and video buttons download the finalized PNG or MP4 and copy
-  the complete post text. They no longer redirect to the Canva homepage. Loading a design
-  directly into an editable Canva canvas or video timeline needs Canva Connect API OAuth
-  credentials, which are not configured; the UI labels this handoff honestly as
-  **Download for Canva**.
+- **Canva handoff**: when Canva Connect is not configured or not connected, image and
+  video buttons keep the **Download for Canva** fallback: they download the finalized PNG
+  or MP4 and copy the complete post text. They never redirect to the Canva homepage. With
+  Canva Connect configured on the backend, **Connect Canva** starts OAuth with PKCE and
+  keeps tokens in encrypted HttpOnly cookies. **Open in Canva** then opens the returned
+  `edit_url` in a new tab for direct editing; if Canva fails at any step, the browser
+  downloads the file and copies the caption instead.
+  - Posters import as a layered PPTX with editable text boxes and an embedded product
+    photo first. If PPTX import is unavailable, AutoAd uploads the PNG as an asset and
+    creates a custom 1080x1080 design from it.
+  - Videos upload the MP4 as a Canva asset. If `CANVA_VIDEO_TEMPLATE_ID` and a matching
+    field map are configured, AutoAd creates a design from that Brand Template with
+    editable text fields; otherwise it reports the asset fallback and downloads the MP4
+    plus caption. Brand Templates need a Canva Pro, Teams or Enterprise plan.
+- **Optional external integrations**: official social OAuth analytics and paid enrichment
+  providers are not enabled because they need platform or provider apps, credentials and
+  approval. The stored insight shape and API already reserve `oauth` and `provider`
+  provenance so those backends can be added without changing the saved profile format.
+  Canva Brand Templates/Autofill is implemented behind backend settings and covered by
+  mocked tests, not live-tested against a Canva account.
 - **Browser persistence**: photos, voiceovers, generated videos and finalized images
   are stored in IndexedDB for each saved ad and restored when it is reopened. Deleting
   an ad clears its stored media and finalized post metadata.
@@ -117,7 +136,7 @@ and is never sent to the browser.
 
 - `frontend/` · React 19, Vite, Tailwind CSS v4, plain CSS motion, browser canvas for
   image ads. No backend logic or API keys in the frontend.
-- `backend/` · Python, FastAPI, uvicorn, Pydantic, `sarvamai`. Serves API routes and the
+- `backend/` · Python, FastAPI, uvicorn, Pydantic, `sarvamai`, `cryptography` and `python-pptx`. Serves API routes and the
   built React app from `frontend/dist` with SPA fallback and JSON 404s for unknown
   `/api/...` routes.
 - **FFmpeg + ffprobe** · used by the backend for video ads only (found on `PATH` by
@@ -150,9 +169,17 @@ and is never sent to the browser.
 | `POST` | `/api/ad-content` | Caption, WhatsApp message, video script, voiceover script and creative direction |
 | `POST` | `/api/revise-ad` | Revise a saved ad and refresh creative direction from a text/voice change request |
 | `POST` | `/api/link-preview` | Safely read public page metadata for an optional product link (SSRF-protected) |
+| `POST` | `/api/social-preview` | Validate a social profile link, rate-limit previews, and save manual fallback insights without scraping |
+| `GET` | `/api/social-insights/status` | Report which manual social insight platforms are available |
 | `POST` | `/api/transcribe` | Speech to text from an audio upload |
 | `POST` | `/api/voiceover` | WAV voiceover from a script and language (11 languages; Maithili returns a clear 422) |
 | `POST` | `/api/video-ad` | MP4 video ad from photo, optional overlay or up to four `overlays` PNGs, and optional audio |
+| `GET` | `/api/canva/status` | Report Canva configuration, connection and video template readiness |
+| `POST` | `/api/canva/oauth/start` | Start Canva Connect OAuth with PKCE (or GET for a redirect flow) |
+| `GET` | `/api/canva/oauth/callback` | Finish Canva OAuth, store an encrypted HttpOnly session cookie and return to the app |
+| `POST` | `/api/canva/disconnect` | Clear the Canva session cookies |
+| `POST` | `/api/canva/import/poster` | Import a layered PPTX poster (PNG create-design fallback) and return `edit_url` |
+| `POST` | `/api/canva/import/video` | Upload an MP4 asset and optionally create a Brand Template autofill design |
 
 ## Run locally
 
@@ -174,6 +201,14 @@ pip install -r requirements.txt
 cp .env.example .env             # Windows: copy .env.example .env
 # Put SARVAM_API_KEY=... in .env. Keep .env private; it is gitignored.
 ```
+
+Canva direct editing is optional. Leave its settings blank to keep the Download for Canva
+fallback. To enable it, register a Canva Connect app, set its redirect URI to
+`https://your-domain/api/canva/oauth/callback`, and add `CANVA_CLIENT_ID`,
+`CANVA_CLIENT_SECRET`, `CANVA_REDIRECT_URI` and a random `CANVA_TOKEN_SECRET` (16+
+characters) to `.env` on the server only. For editable text inside video designs, also
+set `CANVA_VIDEO_TEMPLATE_ID` and `CANVA_VIDEO_FIELD_MAP` to match your Canva Brand
+Template field names. Keep `CANVA_COOKIE_SECURE=true` on HTTPS deployments.
 
 Start the API from the repository root:
 
